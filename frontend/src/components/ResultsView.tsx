@@ -127,7 +127,7 @@ export function ResultsView({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Link href="/" className="ui-btn-primary w-full sm:w-auto">
+            <Link href="/create" className="ui-btn-primary w-full sm:w-auto">
               New Discussion
             </Link>
           </div>

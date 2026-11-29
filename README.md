@@ -25,6 +25,7 @@ The FastAPI backend acts as the single source of truth for room state, countdown
 - [Architecture](#architecture)
 - [How It Works](#how-it-works)
 - [Screenshots](#screenshots)
+- [Landing Page & Brand Assets](#landing-page--brand-assets)
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
 - [Getting Started](#getting-started)
@@ -251,6 +252,46 @@ sequenceDiagram
 | ![Live 2D Discussion Table](screenshots/room-2d.png) | ![Moderator 3D Room and Panel](screenshots/moderator-panel.png) |
 | *2D table view toggled from the live room with active speaker highlight, queue badge, and scored transcript turns.* | *Moderator view seated at the dedicated moderator desk in 3D alongside live turn scores and Moderator Panel controls.* |
 
+### Additional Landing & Mobile Captures
+
+Full-resolution captures used on the `/` landing page (including `03-join-mic-check.png`, `06-transcript-scores.png`, `07-leaderboard.png`, `10-mic-recording.png`, mobile views `m-01-setup.png` / `m-02-room.png` / `m-03-results.png`, the room preview loop `video/hero-loop.webm`, and the AI sample clip `audio/ai-voice-sample.mp3`) live in [`landing-assets/`](landing-assets/).
+
+---
+
+## Landing Page & Brand Assets
+
+### Frontend Routes
+
+| Route | Purpose |
+|---|---|
+| `/` | Product landing page (scoped tonal design, walkthrough, interactive sample scorecard, AI personas & voice sample, features, mobile preview, tech stack, FAQ, and SEO metadata) |
+| `/create` | Room setup screen (custom or bank topic, 2–10 seats, duration, optional per-turn limit, and quick-join code box) |
+| `/join` | Join screen (room code preview, Player/Moderator role selection, Table Preview, and Microphone Check) |
+| `/room/[code]` | Live discussion room (Lobby, 3D/2D Running view, Moderator Panel, and Results report) |
+| `/opengraph-image`, `/sitemap.xml`, `/robots.txt` | Generated Open Graph social card (`next/og`), XML sitemap, and crawler rules |
+
+### Brand Logos & Icons
+
+Original flat geometric SVG brand marks (top-down round table with six seats + Gelasio display wordmark converted to vector outlines) live in `landing-assets/brand/` and are mirrored for web delivery:
+
+- `landing-assets/brand/logo-mark.svg` — Icon mark (`64x64` viewBox)
+- `landing-assets/brand/logo-full.svg` — Mark + ink wordmark for light surfaces
+- `landing-assets/brand/logo-full-light.svg` — Mark + ivory wordmark for the deep navy section
+- `frontend/src/app/icon.svg`, `frontend/src/app/favicon.ico`, `frontend/src/app/apple-icon.png`, `frontend/public/apple-touch-icon.png` — Browser and iOS icons
+
+### Replacing Landing Assets
+
+Originals in `landing-assets/` are kept untouched as source files; the Next.js app serves optimized copies from `frontend/public/landing/` via `next/image` (AVIF/WebP). To replace any screenshot, video, or audio clip:
+
+1. Replace the source file in `landing-assets/screens/`, `landing-assets/mobile/`, `landing-assets/video/`, or `landing-assets/audio/` (keep filenames matching `01-room-3d` through `10-mic-recording`, `m-01-setup` through `m-03-results`, `hero-loop.webm` / `hero-loop.mp4`, and `ai-voice-sample.mp3`).
+2. Copy or convert the updated files into `frontend/public/landing/` (WebP for screenshots under `screens/` and `mobile/`; MP4/WebM under `video/`; MP3 under `audio/`). For mobile screenshots that include a device frame, crop to the unobstructed app viewport so they sit cleanly inside the CSS phone frames.
+3. If image dimensions, copy, or external URLs changed, update `frontend/src/components/landing/data.ts` (and `landing-assets/content.md`).
+4. Rebuild and verify:
+   ```bash
+   cd frontend
+   npm run typecheck && npm run lint && npm test && npm run build
+   ```
+
 ---
 
 ## Tech Stack
@@ -291,17 +332,20 @@ GDArena/
 │   ├── API_CONTRACT.md           # Complete REST and WebSocket specification
 │   ├── README.md                 # Backend-specific documentation
 │   └── requirements.txt          # Python dependencies
-├── frontend/                     # Next.js App Router web client, 3D/2D table, mic capture, and audio playback
+├── frontend/                     # Next.js App Router web client, landing page, 3D/2D table, mic capture, and audio playback
+│   ├── public/landing/           # Optimized WebP screenshots, mobile crops, video loop, audio sample, and brand SVGs
 │   ├── src/
-│   │   ├── app/                  # Routes: setup (/), join (/join), live room (/room/[code]), and not-found
-│   │   ├── components/           # UI panels (RoundTable, RoundTable2D, TurnControls, TranscriptPanel, ModeratorPanel, ResultsView, etc.)
+│   │   ├── app/                  # Routes: landing (/), setup (/create), join (/join), live room (/room/[code]), SEO & icons
+│   │   ├── components/           # UI panels (AppHeader, BrandMark, RoundTable, TurnControls, TranscriptPanel, ModeratorPanel, ResultsView, etc.)
+│   │   │   ├── landing/          # Scoped landing page sections, frames, animations, and data
 │   │   │   └── table3d/          # Three.js / R3F 3D room (DiscussionTable3D, ConferenceRoomScene, ParticipantAvatar, ParticipantTagOverlay, layout, sceneAssets, WebGL checks)
 │   │   ├── hooks/                # WebSocket room state hook (useRoomSocket) and audio queue hook (useAiSpeech)
 │   │   └── lib/                  # Typed REST client, Web Audio level analyser, avatar generator, storage, speech unlock, types
 │   ├── .env.example              # Frontend environment template
-│   ├── next.config.ts            # Next.js config (reactStrictMode, Three.js transpile)
+│   ├── next.config.ts            # Next.js config (reactStrictMode, AVIF/WebP images, Three.js transpile)
 │   ├── package.json              # Node dependencies and scripts
 │   └── README.md                 # Frontend-specific documentation
+├── landing-assets/               # Source landing screenshots, mobile captures, video/audio, brand SVGs, and content.md
 ├── screenshots/                  # Application screenshots referenced in this README
 ├── LICENSE                       # MIT License
 └── README.md                     # Repository overview, architecture, and setup guide
@@ -347,11 +391,11 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000` in your browser.
+Open `http://localhost:3000` in your browser for the landing page, or go directly to `http://localhost:3000/create` for room setup.
 
 ### Try It with a Single Browser Tab
 
-1. On `http://localhost:3000`, enter a custom topic (or select **Let moderator choose**), pick `4` participants and `3` minutes, and click **Create Room**.
+1. Open `http://localhost:3000` and click **Start a practice room** (or visit `http://localhost:3000/create`). Enter a custom topic (or select **Let moderator choose**), pick `4` participants and `3` minutes, and click **Create Room**.
 2. On the Join screen, enter your name, leave **Player** selected, and click **Join Room** (this user gesture unlocks browser audio playback). Because no separate moderator joins, you act as **Player (Host)** with both speaking controls and the Moderator Panel.
 3. Click **Test voice** in the top header to verify server-side AI audio plays through your speakers.
 4. Click **Start Discussion**. Empty seats fill with AI participants and the server timer starts.
@@ -439,8 +483,8 @@ When deployed on Render's free tier, the FastAPI backend spins down automaticall
 
 ### What Users See
 
-- **Silent background warm-up**: On first page load (and when returning to a tab after more than 10 minutes), the frontend silently pings `GET /health`. If the backend is already awake, nothing is shown.
-- **Non-blocking warm-up banner**: On the Setup and Join pages, if the initial warm-up ping is still waiting on a sleeping server, a slim `"Starting the server in the background..."` notice appears at the top without disabling the form.
+- **Silent background warm-up**: On first page load (including on the `/` landing page, which makes no extra backend requests of its own) and when returning to a tab after more than 10 minutes, the layout silently pings `GET /health`. If the backend is already awake, nothing is shown.
+- **Non-blocking warm-up banner**: On the Setup (`/create`) and Join (`/join`) pages, if the initial warm-up ping is still waiting on a sleeping server, a slim `"Starting the server in the background..."` notice appears at the top without disabling the form.
 - **Waking-up modal overlay**: If the user submits an action (such as creating or joining a room, or opening a room WebSocket while the backend is still waking) and the request takes more than 3 seconds or hits a network/`502`/`503`/`504` error, an accessible modal appears showing a 50-second progress bar, countdown, elapsed timer, and honest status updates (`"Contacting server..."` -> `"Server responded, getting ready..."` -> `"Ready"`). Pending requests are never duplicated; failed wake requests retry once automatically after `/health` returns `200 OK` (with a per-action in-flight guard on room creation).
 - **Slow & timeout handling**: After 50 seconds, the modal switches to an indeterminate indicator (`"Taking a little longer than usual, still starting..."`). If the server is still unreachable after 120 seconds, it displays a retry button and a link to the repository. Real server errors (`4xx` and `500`) pass through immediately as normal errors.
 

@@ -369,7 +369,7 @@ function JoinRoomContent() {
             </div>
 
             <div className="flex flex-col-reverse gap-3 border-t border-line-subtle pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <Link href="/" className="ui-btn-secondary w-full sm:w-auto">
+              <Link href="/create" className="ui-btn-secondary w-full sm:w-auto">
                 Back to setup
               </Link>
 

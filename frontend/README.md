@@ -12,11 +12,16 @@ Connects to the FastAPI + WebSocket backend in `../backend` strictly following `
 frontend/
 ├── src/
 │   ├── app/
-│   │   ├── layout.tsx            # Root layout & light theme base
-│   │   ├── globals.css           # Inter font & Tailwind directives
-│   │   ├── page.tsx              # Home / Room Setup screen
+│   │   ├── layout.tsx            # Root layout, SEO metadata & BackendStatusProvider
+│   │   ├── globals.css           # Inter font & Tailwind directives (app screens)
+│   │   ├── page.tsx              # Product landing page (/)
+│   │   ├── create/
+│   │   │   └── page.tsx          # Room Setup screen (/create)
 │   │   ├── join/
-│   │   │   └── page.tsx          # Join screen (room code, name, Player/Moderator)
+│   │   │   └── page.tsx          # Join screen (/join: room code, name, Player/Moderator, MicCheck)
+│   │   ├── opengraph-image.tsx   # Generated Open Graph card (next/og)
+│   │   ├── sitemap.ts            # XML sitemap
+│   │   ├── robots.ts             # Crawler rules
 │   │   └── room/
 │   │       └── [code]/
 │   │           └── page.tsx      # Live Room screen (Lobby, Running, Results)
@@ -115,7 +120,7 @@ npm run start
 
 ## Testing with One Browser Tab (You as Host/Moderator + Player with AIs)
 
-1. Open `http://localhost:3000`.
+1. Open `http://localhost:3000` and click **Start a practice room** (or open `http://localhost:3000/create` directly).
 2. Pick a topic (or leave **Let moderator choose** selected), choose participants (e.g., `4`), set duration (e.g., `2` minutes), and click **Create Room**.
 3. On the Join screen, enter your name and keep **Player** selected, then click **Join Room** (this also unlocks browser audio playback). Because no separate moderator joined, you act as **Player (Host)** with both speaking controls and the Moderator Panel.
 4. Click **Start Discussion**. Empty seats fill with AI personas, the server countdown starts, and the full leaderboard populates immediately.

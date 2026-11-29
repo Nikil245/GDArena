@@ -127,7 +127,7 @@ export default function RoomPage({ params }: RoomPageProps) {
                   <Link href="/join" className="ui-btn-secondary">
                     Enter Another Code
                   </Link>
-                  <Link href="/" className="ui-btn-secondary">
+                  <Link href="/create" className="ui-btn-secondary">
                     Create New Room
                   </Link>
                 </div>

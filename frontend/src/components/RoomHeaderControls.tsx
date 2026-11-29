@@ -300,7 +300,7 @@ export function RoomHeaderControls({
         </button>
 
         <Link
-          href="/"
+          href="/create"
           title="Leave room"
           className="ui-focus inline-flex h-9 shrink-0 items-center gap-1.5 rounded-chip border border-line-input bg-surface px-2.5 text-xs font-medium text-ink-secondary transition-colors duration-150 hover:border-danger-border hover:bg-danger-bg hover:text-danger-text"
         >
@@ -419,7 +419,7 @@ export function RoomHeaderControls({
 
               <div className="mt-1 border-t border-line pt-1">
                 <Link
-                  href="/"
+                  href="/create"
                   role="menuitem"
                   onClick={() => setMenuOpen(false)}
                   className="flex min-h-[40px] w-full items-center gap-2.5 px-3 py-2 text-xs font-semibold text-danger-text transition-colors duration-150 hover:bg-danger-bg focus-visible:bg-danger-bg focus-visible:outline-none"
