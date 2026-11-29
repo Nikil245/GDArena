@@ -87,6 +87,18 @@ export function MinuteByMinuteSection() {
 
   const progressRatio = (activeIndex + 1) / MINUTE_BY_MINUTE_STEPS.length;
 
+  // Preload active and next step images so cross-fading never waits on a hidden lazy image
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const indicesToPreload = [activeIndex, activeIndex + 1].filter(
+      (i) => i >= 0 && i < MINUTE_BY_MINUTE_STEPS.length
+    );
+    for (const i of indicesToPreload) {
+      const preload = new window.Image();
+      preload.src = MINUTE_BY_MINUTE_STEPS[i].image.src;
+    }
+  }, [activeIndex]);
+
   const handleSelectStep = (index: number) => {
     setActiveIndex(index);
     const el = stepRefs.current[index];
@@ -158,15 +170,17 @@ export function MinuteByMinuteSection() {
                   </p>
                   <div className="mt-4">
                     <BrowserFrame title={step.windowTitle}>
-                      <Image
-                        src={step.image.src}
-                        alt={step.image.alt}
-                        width={step.image.width}
-                        height={step.image.height}
-                        loading="lazy"
-                        sizes="100vw"
-                        className="h-auto w-full"
-                      />
+                      <div className="bg-[#E9EEF4]">
+                        <Image
+                          src={step.image.src}
+                          alt={step.image.alt}
+                          width={step.image.width}
+                          height={step.image.height}
+                          loading={idx === 0 ? "eager" : "lazy"}
+                          sizes="100vw"
+                          className="h-auto w-full"
+                        />
+                      </div>
                     </BrowserFrame>
                   </div>
                 </div>
@@ -261,9 +275,26 @@ export function MinuteByMinuteSection() {
             </div>
 
             <BrowserFrame title={`${current.windowTitle} · ${current.minute}`}>
-              <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#F3F5F8]">
+              <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#E9EEF4]">
+                {/* Neutral flat placeholder visible beneath slow-loading images */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 z-0 flex flex-col items-center justify-center gap-1.5 bg-[#E9EEF4] px-6 text-center"
+                >
+                  <span className="font-mono text-xs font-semibold tabular-nums text-[#525C6D]">
+                    {current.minute} · {current.phase}
+                  </span>
+                  <span className="text-xs text-[#64748B]">
+                    {current.title}
+                  </span>
+                </div>
+
                 {MINUTE_BY_MINUTE_STEPS.map((step, index) => {
                   const isActive = index === activeIndex;
+                  const shouldEagerLoad =
+                    index === 0 ||
+                    index === activeIndex ||
+                    index === activeIndex + 1;
                   const isCardCrop = step.image.width < 1000;
                   return (
                     <div
@@ -272,7 +303,7 @@ export function MinuteByMinuteSection() {
                       className={`absolute inset-0 flex items-center justify-center transition-opacity duration-300 motion-reduce:transition-none ${
                         isActive
                           ? "z-10 opacity-100"
-                          : "pointer-events-none z-0 opacity-0"
+                          : "pointer-events-none z-[1] opacity-0"
                       } ${isCardCrop ? "bg-[#F3F5F8] p-6" : ""}`}
                     >
                       <Image
@@ -280,11 +311,11 @@ export function MinuteByMinuteSection() {
                         alt={step.image.alt}
                         width={step.image.width}
                         height={step.image.height}
-                        loading="lazy"
+                        loading={shouldEagerLoad ? "eager" : "lazy"}
                         sizes="(max-width: 1280px) 58vw, 660px"
                         className={
                           isCardCrop
-                            ? "max-h-full w-auto max-w-full rounded-md border border-[#D8DEE6]"
+                            ? "max-h-full w-auto max-w-full rounded-md border border-[#D8DEE6] bg-white"
                             : "h-full w-full object-cover object-top"
                         }
                       />
