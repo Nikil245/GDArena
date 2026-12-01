@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import type { Participant, QueueItem, Room, Speaker } from "@/lib/types";
-import { ConferenceRoomScene } from "./ConferenceRoomScene";
+import {
+  ConferenceRoomScene,
+  type TagSafeInsets,
+} from "./ConferenceRoomScene";
 import { computeTableLayout } from "./layout";
 import {
   ParticipantTagOverlay,
@@ -22,6 +25,11 @@ export interface DiscussionTable3DProps {
   queue: QueueItem[];
   youId: number | null;
   isCompact?: boolean;
+  immersive?: boolean;
+  reducedMotion?: boolean;
+  resetCameraSignal?: number;
+  safeInsets?: TagSafeInsets;
+  scoreToasts?: ReadonlyMap<number, string>;
   onWebGLFailure?: () => void;
 }
 
@@ -35,6 +43,11 @@ export function DiscussionTable3D({
   queue,
   youId,
   isCompact = false,
+  immersive = false,
+  reducedMotion = false,
+  resetCameraSignal = 0,
+  safeInsets,
+  scoreToasts,
   onWebGLFailure,
 }: DiscussionTable3DProps) {
   const [isTabVisible, setIsTabVisible] = useState<boolean>(() =>
@@ -96,6 +109,7 @@ export function DiscussionTable3D({
         localPlayerIndex,
         isLocalModerator,
         isCompact,
+        immersive,
       }),
     [
       totalPlayerSeats,
@@ -103,6 +117,7 @@ export function DiscussionTable3D({
       localPlayerIndex,
       isLocalModerator,
       isCompact,
+      immersive,
     ]
   );
 
@@ -150,7 +165,10 @@ export function DiscussionTable3D({
         isSpeaking,
         isThinking,
         aiPaused: isPausedAi,
-        queuePosition: isPausedAi ? null : (queuePosition.get(participant.id) ?? null),
+        queuePosition: isPausedAi
+          ? null
+          : (queuePosition.get(participant.id) ?? null),
+        scoreToast: scoreToasts?.get(participant.id) ?? null,
       };
     });
 
@@ -164,6 +182,7 @@ export function DiscussionTable3D({
         isThinking: false,
         aiPaused: false,
         queuePosition: queuePosition.get(moderator.id) ?? null,
+        scoreToast: scoreToasts?.get(moderator.id) ?? null,
       });
     }
 
@@ -178,6 +197,7 @@ export function DiscussionTable3D({
     aiPaused,
     queuePosition,
     youId,
+    scoreToasts,
   ]);
 
   const playersCount = players.length;
@@ -212,13 +232,22 @@ export function DiscussionTable3D({
     currentSpeaker,
   ]);
 
+  const containerClasses = immersive
+    ? "relative h-full w-full overflow-hidden bg-[#3B3026]"
+    : "relative h-[270px] w-full overflow-hidden rounded border border-slate-200 bg-slate-100 sm:h-[430px] lg:h-[470px]";
+
   return (
-    <div className="relative h-[270px] w-full overflow-hidden rounded border border-slate-200 bg-slate-100 sm:h-[430px] lg:h-[470px]">
+    <div className={containerClasses}>
       <Canvas
-        dpr={[1, 2]}
+        dpr={[1, 1.5]}
         shadows={!isCompact}
         frameloop={isTabVisible ? "always" : "never"}
-        camera={{ fov: 44, near: 0.1, far: 45, position: initialCameraPos }}
+        camera={{
+          fov: immersive ? (isCompact ? 46 : 42) : 44,
+          near: 0.1,
+          far: 45,
+          position: initialCameraPos,
+        }}
         gl={{ antialias: true, powerPreference: "default" }}
         onCreated={({ gl }) => {
           cleanupContextListenerRef.current?.();
@@ -246,6 +275,10 @@ export function DiscussionTable3D({
           isHumanRecording={isHumanRecording}
           youId={youId}
           isCompact={isCompact}
+          immersive={immersive}
+          reducedMotion={reducedMotion}
+          resetCameraSignal={resetCameraSignal}
+          safeInsets={safeInsets}
           tagAnchorsRef={tagAnchorsRef}
           tagElementsRef={tagElementsRef}
         />
@@ -253,15 +286,19 @@ export function DiscussionTable3D({
 
       <ParticipantTagOverlay tags={tags} tagElementsRef={tagElementsRef} />
 
-      {/* Flat status indicator */}
-      <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 max-w-[calc(100%-20px)] truncate rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700">
-        {statusText}
-      </div>
+      {!immersive && (
+        <>
+          {/* Flat status indicator */}
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 max-w-[calc(100%-20px)] truncate rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700">
+            {statusText}
+          </div>
 
-      {/* Subtle camera control hint on tablet/desktop */}
-      <div className="pointer-events-none absolute bottom-2.5 right-2.5 z-20 hidden rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-500 sm:block">
-        Drag to look · Scroll to zoom
-      </div>
+          {/* Subtle camera control hint on tablet/desktop */}
+          <div className="pointer-events-none absolute bottom-2.5 right-2.5 z-20 hidden rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-500 sm:block">
+            Drag to look · Scroll to zoom
+          </div>
+        </>
+      )}
     </div>
   );
 }

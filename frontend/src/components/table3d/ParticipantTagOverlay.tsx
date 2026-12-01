@@ -21,6 +21,7 @@ export interface OccupiedTagDescriptor {
   isThinking: boolean;
   aiPaused?: boolean;
   queuePosition: number | null;
+  scoreToast?: string | null;
 }
 
 export interface EmptySeatTagDescriptor {
@@ -104,13 +105,21 @@ export function ParticipantTagOverlay({
             tagElementsRef={tagElementsRef}
           >
             <div className="flex flex-col items-center gap-0.5 whitespace-nowrap">
+              {tag.scoreToast && (
+                <span
+                  role="status"
+                  className="mb-0.5 rounded border border-[#3B82F6] bg-[#0F172A] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white tabular-nums"
+                >
+                  {tag.scoreToast}
+                </span>
+              )}
               {isActiveTurn && (
                 <span
                   className={`rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white ${
-                    tag.isSpeaking ? "bg-blue-800" : "bg-slate-600"
+                    tag.isSpeaking ? "bg-[#1E40AF]" : "bg-slate-600"
                   }`}
                 >
-                  {tag.isSpeaking ? "Speaking" : "Thinking"}
+                  {tag.isSpeaking ? "SPEAKING" : "Thinking"}
                 </span>
               )}
               {showQueue && (
@@ -121,7 +130,7 @@ export function ParticipantTagOverlay({
               <div
                 className={`flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium ${
                   tag.isSpeaking
-                    ? "border-2 border-blue-800 bg-blue-50 text-slate-900"
+                    ? "border-2 border-[#1E40AF] bg-blue-50 text-slate-900"
                     : tag.isThinking
                     ? "border-2 border-slate-400 bg-slate-50 text-slate-900"
                     : "border border-slate-300 bg-white text-slate-900"

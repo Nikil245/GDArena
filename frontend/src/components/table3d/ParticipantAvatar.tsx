@@ -23,6 +23,8 @@ export interface ParticipantAvatarProps {
   isHumanRecording?: boolean;
   queuePosition: number | null;
   assets: SceneAssets;
+  renderChair?: boolean;
+  reducedMotion?: boolean;
 }
 
 function timedSpeechFallback(t: number, phase: number): number {
@@ -59,6 +61,8 @@ export function ParticipantAvatar({
   isHumanRecording = false,
   queuePosition,
   assets,
+  renderChair = true,
+  reducedMotion = false,
 }: ParticipantAvatarProps) {
   const rootGroupRef = useRef<THREE.Group>(null);
   const torsoRef = useRef<THREE.Group>(null);
@@ -109,11 +113,16 @@ export function ParticipantAvatar({
     const t = state.clock.getElapsedTime();
     const { idlePhase, idleSpeed } = appearance;
 
-    // 1. Subtle breathing (distinct per person)
+    // 1. Subtle breathing (distinct per person; paused under prefers-reduced-motion)
     if (torsoRef.current) {
-      const breath = Math.sin(t * 1.45 * idleSpeed + idlePhase);
-      torsoRef.current.position.y = 0.54 + breath * 0.006;
-      torsoRef.current.scale.y = 1 + breath * 0.012;
+      if (reducedMotion) {
+        torsoRef.current.position.y = 0.54;
+        torsoRef.current.scale.y = 1;
+      } else {
+        const breath = Math.sin(t * 1.45 * idleSpeed + idlePhase);
+        torsoRef.current.position.y = 0.54 + breath * 0.006;
+        torsoRef.current.scale.y = 1 + breath * 0.012;
+      }
     }
 
     // 2. Mouth loudness level (Web Audio API AnalyserNode with timed fallback)
@@ -158,17 +167,23 @@ export function ParticipantAvatar({
     // 3. Subtle head orientation & conversational nod / idle sway
     if (headRef.current) {
       const speechEnergy = 0.4 + mouthTarget * 0.6;
-      const targetHeadY = isSpeaking
+      const targetHeadY = reducedMotion
+        ? 0
+        : isSpeaking
         ? Math.sin(t * 1.15 + idlePhase) * 0.06
         : isThinking
         ? Math.sin(t * 0.9 + idlePhase) * 0.04
         : Math.sin(t * 0.55 * idleSpeed + idlePhase) * 0.05;
-      const targetHeadX = isSpeaking
+      const targetHeadX = reducedMotion
+        ? 0
+        : isSpeaking
         ? -0.04 + Math.sin(t * 2.6 + idlePhase) * 0.045 * speechEnergy
         : isThinking
         ? -0.05
         : 0;
-      const targetHeadZ = isSpeaking
+      const targetHeadZ = reducedMotion
+        ? 0
+        : isSpeaking
         ? Math.sin(t * 1.4 + idlePhase) * 0.02
         : Math.sin(t * 0.4 * idleSpeed + idlePhase * 1.3) * 0.025;
 
@@ -193,7 +208,7 @@ export function ParticipantAvatar({
     }
 
     // 4. Left & right arm posture: raised hand vs speaking gesture vs resting
-    const gestureAmp = 0.35 + mouthTarget * 0.65;
+    const gestureAmp = reducedMotion ? 0 : 0.35 + mouthTarget * 0.65;
     if (leftArmRef.current && leftElbowRef.current) {
       const targetLeftShoulderX = isSpeaking
         ? -0.44 + Math.sin(t * 2.2 + idlePhase) * 0.08 * gestureAmp
@@ -345,54 +360,56 @@ export function ParticipantAvatar({
         />
       )}
 
-      {/* Chair */}
-      <group>
-        <mesh
-          geometry={g.chairSeat}
-          material={chairCushionMat}
-          position={[0, 0.44, 0.02]}
-          castShadow
-          receiveShadow
-        />
-        <mesh
-          geometry={isModeratorSeat ? g.modChairBack : g.chairBack}
-          material={chairCushionMat}
-          position={[0, isModeratorSeat ? 0.72 : 0.68, -0.175]}
-          rotation={[-0.08, 0, 0]}
-          castShadow
-          receiveShadow
-        />
-        <mesh
-          geometry={g.chairSpine}
-          material={m.chairFrame}
-          position={[0, 0.56, -0.19]}
-          castShadow
-        />
-        <mesh
-          geometry={g.chairLeg}
-          material={m.chairFrame}
-          position={[-0.17, 0.21, 0.17]}
-          castShadow
-        />
-        <mesh
-          geometry={g.chairLeg}
-          material={m.chairFrame}
-          position={[0.17, 0.21, 0.17]}
-          castShadow
-        />
-        <mesh
-          geometry={g.chairLeg}
-          material={m.chairFrame}
-          position={[-0.17, 0.21, -0.15]}
-          castShadow
-        />
-        <mesh
-          geometry={g.chairLeg}
-          material={m.chairFrame}
-          position={[0.17, 0.21, -0.15]}
-          castShadow
-        />
-      </group>
+      {/* Chair (skipped when rendered via InstancedChairs for player seats) */}
+      {renderChair && (
+        <group>
+          <mesh
+            geometry={g.chairSeat}
+            material={chairCushionMat}
+            position={[0, 0.44, 0.02]}
+            castShadow
+            receiveShadow
+          />
+          <mesh
+            geometry={isModeratorSeat ? g.modChairBack : g.chairBack}
+            material={chairCushionMat}
+            position={[0, isModeratorSeat ? 0.72 : 0.68, -0.175]}
+            rotation={[-0.08, 0, 0]}
+            castShadow
+            receiveShadow
+          />
+          <mesh
+            geometry={g.chairSpine}
+            material={m.chairFrame}
+            position={[0, 0.56, -0.19]}
+            castShadow
+          />
+          <mesh
+            geometry={g.chairLeg}
+            material={m.chairFrame}
+            position={[-0.17, 0.21, 0.17]}
+            castShadow
+          />
+          <mesh
+            geometry={g.chairLeg}
+            material={m.chairFrame}
+            position={[0.17, 0.21, 0.17]}
+            castShadow
+          />
+          <mesh
+            geometry={g.chairLeg}
+            material={m.chairFrame}
+            position={[-0.17, 0.21, -0.15]}
+            castShadow
+          />
+          <mesh
+            geometry={g.chairLeg}
+            material={m.chairFrame}
+            position={[0.17, 0.21, -0.15]}
+            castShadow
+          />
+        </group>
+      )}
 
       {!participant || !appearance ? null : (
         <group>

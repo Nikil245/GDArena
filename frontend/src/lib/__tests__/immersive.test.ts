@@ -1,0 +1,105 @@
+import assert from "assert/strict";
+import { computeTableLayout } from "../../components/table3d/layout";
+import { revealSubtitleText } from "../subtitles";
+import { loadRoomLayoutMode, saveRoomLayoutMode } from "../storage";
+
+interface TestCase {
+  name: string;
+  fn: () => void;
+}
+
+const tests: TestCase[] = [];
+
+function it(name: string, fn: () => void) {
+  tests.push({ name, fn });
+}
+
+it("reveals AI subtitles progressively as audio progresses and falls back to full text when timing is unknown", () => {
+  const sample =
+    "Personally, I think starting in a corporate job builds structured habits while startups accelerate learning.";
+
+  const start = revealSubtitleText(sample, 0, false);
+  const mid = revealSubtitleText(sample, 0.5, false);
+  const end = revealSubtitleText(sample, 0.98, false);
+  const unknown = revealSubtitleText(sample, null, false);
+  const reduced = revealSubtitleText(sample, 0.2, true);
+
+  assert.ok(start.split(/\s+/).length >= 1 && start.length < mid.length);
+  assert.ok(mid.length < sample.length);
+  assert.equal(end, sample);
+  assert.equal(unknown, sample, "unknown timing must fall back to full text");
+  assert.equal(
+    reduced,
+    sample,
+    "prefers-reduced-motion must show full text immediately"
+  );
+});
+
+it("frames 6-seat and 10-seat immersive rooms with non-overlapping seats and valid camera orbit bounds", () => {
+  for (const seats of [6, 10]) {
+    for (const isCompact of [false, true]) {
+      const layout = computeTableLayout({
+        totalPlayerSeats: seats,
+        hasModerator: false,
+        localPlayerIndex: 0,
+        isLocalModerator: false,
+        isCompact,
+        immersive: true,
+      });
+
+      assert.equal(layout.playerSeats.length, seats);
+
+      // Verify minimum separation between adjacent seats around the round table
+      for (let i = 0; i < seats; i += 1) {
+        const a = layout.playerSeats[i].position;
+        const b = layout.playerSeats[(i + 1) % seats].position;
+        const dist = Math.hypot(a[0] - b[0], a[2] - b[2]);
+        assert.ok(
+          dist > 1.3,
+          `adjacent seats (${seats} total) must be clearly separated (got ${dist.toFixed(2)}m)`
+        );
+      }
+
+      // Verify elevated camera sits cleanly within minDistance..maxDistance
+      const cam = layout.cameraConfig;
+      const dist = Math.hypot(
+        cam.position[0] - cam.target[0],
+        cam.position[1] - cam.target[1],
+        cam.position[2] - cam.target[2]
+      );
+      assert.ok(cam.position[1] > 2.8, "camera must be elevated above table");
+      assert.ok(
+        dist > cam.minDistance && dist < cam.maxDistance,
+        `camera distance (${dist.toFixed(2)}) must lie within [${cam.minDistance}, ${cam.maxDistance}]`
+      );
+    }
+  }
+});
+
+it("defaults room layout mode to immersive safely when window/localStorage is unavailable", () => {
+  assert.equal(loadRoomLayoutMode(), "immersive");
+  // Must not throw outside browser
+  saveRoomLayoutMode("dashboard");
+  assert.equal(loadRoomLayoutMode(), "immersive");
+});
+
+let passed = 0;
+let failed = 0;
+
+for (const tc of tests) {
+  try {
+    tc.fn();
+    passed += 1;
+    console.log(`PASS  ${tc.name}`);
+  } catch (err) {
+    failed += 1;
+    console.error(`FAIL  ${tc.name}`);
+    console.error(err);
+  }
+}
+
+console.log(`\nimmersive tests: ${passed} passed, ${failed} failed`);
+if (failed > 0) {
+  process.exitCode = 1;
+}
+

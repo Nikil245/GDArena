@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   LogOut,
+  Maximize2,
   MoreVertical,
   Volume2,
   VolumeX,
@@ -23,6 +24,7 @@ interface RoomHeaderControlsProps {
   testingVoice: boolean;
   onToggleMute: () => void;
   onTestVoice: () => void;
+  onEnterImmersive?: () => void;
 }
 
 function getStatusMeta(status: ConnectionStatus): {
@@ -106,6 +108,7 @@ export function RoomHeaderControls({
   testingVoice,
   onToggleMute,
   onTestVoice,
+  onEnterImmersive,
 }: RoomHeaderControlsProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -299,6 +302,18 @@ export function RoomHeaderControls({
           {testingVoice ? "Testing..." : "Test voice"}
         </button>
 
+        {onEnterImmersive && (
+          <button
+            type="button"
+            onClick={onEnterImmersive}
+            title="Switch to full-screen Immersive room view"
+            className="ui-focus inline-flex h-9 shrink-0 items-center gap-1.5 rounded-chip border border-accent bg-accent px-2.5 text-xs font-semibold text-white transition-colors duration-150 hover:border-accent-hover hover:bg-accent-hover"
+          >
+            <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>Immersive</span>
+          </button>
+        )}
+
         <Link
           href="/create"
           title="Leave room"
@@ -402,6 +417,24 @@ export function RoomHeaderControls({
                   </>
                 )}
               </div>
+
+              {onEnterImmersive && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onEnterImmersive();
+                  }}
+                  className="flex min-h-[40px] w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold text-accent-text transition-colors duration-150 hover:bg-accent-soft focus-visible:bg-accent-soft focus-visible:outline-none"
+                >
+                  <Maximize2
+                    className="h-4 w-4 shrink-0 text-accent"
+                    strokeWidth={1.75}
+                  />
+                  <span>Immersive room view</span>
+                </button>
+              )}
 
               <button
                 type="button"

@@ -38,6 +38,19 @@ export interface SceneGeometries {
 export interface StaticSceneMaterials {
   floor: THREE.MeshStandardMaterial;
   rug: THREE.MeshStandardMaterial;
+  warmWoodFloor: THREE.MeshStandardMaterial;
+  warmRug: THREE.MeshStandardMaterial;
+  warmTableTop: THREE.MeshStandardMaterial;
+  wallWood: THREE.MeshStandardMaterial;
+  wallTrim: THREE.MeshStandardMaterial;
+  ceiling: THREE.MeshStandardMaterial;
+  windowFrame: THREE.MeshStandardMaterial;
+  windowPane: THREE.MeshStandardMaterial;
+  cabinetWood: THREE.MeshStandardMaterial;
+  lampBrass: THREE.MeshStandardMaterial;
+  lampShade: THREE.MeshStandardMaterial;
+  bookAccentA: THREE.MeshStandardMaterial;
+  bookAccentB: THREE.MeshStandardMaterial;
   tableTop: THREE.MeshStandardMaterial;
   tableFrame: THREE.MeshStandardMaterial;
   chairFrame: THREE.MeshStandardMaterial;
@@ -119,6 +132,75 @@ export function createSceneAssets(): SceneAssets {
       color: "#DDE4EC",
       roughness: 0.96,
       metalness: 0.0,
+    }),
+    warmWoodFloor: new THREE.MeshStandardMaterial({
+      color: "#8D633E",
+      roughness: 0.86,
+      metalness: 0.04,
+    }),
+    warmRug: new THREE.MeshStandardMaterial({
+      color: "#765031",
+      roughness: 0.95,
+      metalness: 0.0,
+    }),
+    warmTableTop: new THREE.MeshStandardMaterial({
+      color: "#D8C4A8",
+      roughness: 0.72,
+      metalness: 0.04,
+    }),
+    wallWood: new THREE.MeshStandardMaterial({
+      color: "#5C4736",
+      roughness: 0.9,
+      metalness: 0.02,
+    }),
+    wallTrim: new THREE.MeshStandardMaterial({
+      color: "#433326",
+      roughness: 0.86,
+      metalness: 0.04,
+    }),
+    ceiling: new THREE.MeshStandardMaterial({
+      color: "#463B31",
+      roughness: 0.96,
+      metalness: 0.0,
+    }),
+    windowFrame: new THREE.MeshStandardMaterial({
+      color: "#222831",
+      roughness: 0.65,
+      metalness: 0.18,
+    }),
+    windowPane: new THREE.MeshStandardMaterial({
+      color: "#C4DCF2",
+      emissive: "#A7CBEB",
+      emissiveIntensity: 0.55,
+      roughness: 0.35,
+      metalness: 0.05,
+    }),
+    cabinetWood: new THREE.MeshStandardMaterial({
+      color: "#4B3829",
+      roughness: 0.82,
+      metalness: 0.05,
+    }),
+    lampBrass: new THREE.MeshStandardMaterial({
+      color: "#8C6F47",
+      roughness: 0.45,
+      metalness: 0.5,
+    }),
+    lampShade: new THREE.MeshStandardMaterial({
+      color: "#FFF2D6",
+      emissive: "#FFDCA0",
+      emissiveIntensity: 0.85,
+      roughness: 0.6,
+      metalness: 0.0,
+    }),
+    bookAccentA: new THREE.MeshStandardMaterial({
+      color: "#1E3A8A",
+      roughness: 0.85,
+      metalness: 0.02,
+    }),
+    bookAccentB: new THREE.MeshStandardMaterial({
+      color: "#7C2D12",
+      roughness: 0.85,
+      metalness: 0.02,
     }),
     tableTop: new THREE.MeshStandardMaterial({
       color: "#C9B59C",

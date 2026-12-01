@@ -1,10 +1,13 @@
 import type { StoredSession } from "./types";
 
 export type TableViewMode = "3d" | "2d";
+export type RoomLayoutMode = "immersive" | "dashboard";
 
 const SESSION_PREFIX = "gdarena:session:";
 const PROFILE_KEY = "gdarena:player_profile";
 const TABLE_VIEW_KEY = "gdarena:table_view_mode";
+const ROOM_LAYOUT_KEY = "gdarena:room_layout_mode";
+const ROTATE_HINT_KEY = "gdarena:rotate_hint_dismissed";
 
 function keyForRoom(code: string): string {
   return `${SESSION_PREFIX}${code.trim().toUpperCase()}`;
@@ -135,6 +138,43 @@ export function saveTableViewMode(mode: TableViewMode): void {
   if (!isBrowser()) return;
   try {
     window.localStorage.setItem(TABLE_VIEW_KEY, mode);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function loadRoomLayoutMode(): RoomLayoutMode {
+  if (!isBrowser()) return "immersive";
+  try {
+    const raw = window.localStorage.getItem(ROOM_LAYOUT_KEY);
+    return raw === "dashboard" ? "dashboard" : "immersive";
+  } catch {
+    return "immersive";
+  }
+}
+
+export function saveRoomLayoutMode(mode: RoomLayoutMode): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(ROOM_LAYOUT_KEY, mode);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function loadRotateHintDismissed(): boolean {
+  if (!isBrowser()) return false;
+  try {
+    return window.localStorage.getItem(ROTATE_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveRotateHintDismissed(): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(ROTATE_HINT_KEY, "1");
   } catch {
     // Ignore storage quota / privacy mode errors
   }

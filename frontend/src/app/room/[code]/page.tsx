@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -18,6 +18,7 @@ import {
   RoomHeaderControls,
   RoomMobileStatusStrip,
 } from "@/components/RoomHeaderControls";
+import { ImmersiveRoomView } from "@/components/room/ImmersiveRoomView";
 import { RoundTable } from "@/components/RoundTable";
 import { RoomServiceStatusBanner } from "@/components/ServiceStatusBanner";
 import { TimerBanner } from "@/components/TimerBanner";
@@ -25,7 +26,13 @@ import { TranscriptPanel } from "@/components/TranscriptPanel";
 import { TurnControls } from "@/components/TurnControls";
 import { useAiSpeech } from "@/hooks/useAiSpeech";
 import { useRoomSocket } from "@/hooks/useRoomSocket";
-import { clearRoomSession, loadRoomSession } from "@/lib/storage";
+import {
+  clearRoomSession,
+  loadRoomLayoutMode,
+  loadRoomSession,
+  saveRoomLayoutMode,
+  type RoomLayoutMode,
+} from "@/lib/storage";
 import type { StoredSession } from "@/lib/types";
 
 interface RoomPageProps {
@@ -39,12 +46,19 @@ export default function RoomPage({ params }: RoomPageProps) {
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [session, setSession] = useState<StoredSession | null>(null);
   const [isHumanRecording, setIsHumanRecording] = useState(false);
+  const [layoutMode, setLayoutMode] = useState<RoomLayoutMode>("immersive");
 
   useEffect(() => {
     const stored = loadRoomSession(roomCode);
     setSession(stored);
+    setLayoutMode(loadRoomLayoutMode());
     setSessionLoaded(true);
   }, [roomCode]);
+
+  const handleSetLayoutMode = useCallback((mode: RoomLayoutMode) => {
+    setLayoutMode(mode);
+    saveRoomLayoutMode(mode);
+  }, []);
 
   const { state, actions } = useRoomSocket(
     roomCode,
@@ -75,6 +89,19 @@ export default function RoomPage({ params }: RoomPageProps) {
     onPlaybackEnded: actions.reportPlaybackEnded,
   });
 
+  // Exit browser fullscreen automatically when session ends so final results render cleanly
+  useEffect(() => {
+    if (
+      snapshot?.room.status === "finished" &&
+      typeof document !== "undefined" &&
+      document.fullscreenElement
+    ) {
+      void document.exitFullscreen().catch(() => {
+        // Ignore
+      });
+    }
+  }, [snapshot?.room.status]);
+
   const headerRight = (
     <RoomHeaderControls
       roomCode={roomCode}
@@ -84,6 +111,11 @@ export default function RoomPage({ params }: RoomPageProps) {
       testingVoice={aiSpeech.testingVoice}
       onToggleMute={aiSpeech.toggleMute}
       onTestVoice={aiSpeech.testVoice}
+      onEnterImmersive={
+        snapshot && snapshot.room.status !== "finished"
+          ? () => handleSetLayoutMode("immersive")
+          : undefined
+      }
     />
   );
 
@@ -167,6 +199,22 @@ export default function RoomPage({ params }: RoomPageProps) {
           </div>
         </main>
       </div>
+    );
+  }
+
+  // Default Immersive Full-Screen Room Mode (for lobby and running rooms; results always show full report)
+  if (layoutMode === "immersive" && snapshot.room.status !== "finished") {
+    return (
+      <ImmersiveRoomView
+        roomCode={roomCode}
+        state={state}
+        snapshot={snapshot}
+        actions={actions}
+        aiSpeech={aiSpeech}
+        isHumanRecording={isHumanRecording}
+        onHumanRecordingChange={setIsHumanRecording}
+        onSwitchToDashboard={() => handleSetLayoutMode("dashboard")}
+      />
     );
   }
 

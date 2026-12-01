@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  FormEvent,
-  KeyboardEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { FormEvent, KeyboardEvent, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -18,10 +11,8 @@ import {
   SkipForward,
   Square,
 } from "lucide-react";
-import { ApiError, transcribeAudio } from "@/lib/api";
-import { connectMicStream } from "@/lib/audioLevel";
+import { useTurnRecorder } from "@/hooks/useTurnRecorder";
 import { formatSeconds } from "@/lib/format";
-import { formatSttRateLimitMessage } from "@/lib/serviceStatus";
 import { unlockAudio } from "@/lib/speech";
 import type { Participant, QueueItem, Speaker } from "@/lib/types";
 
@@ -39,18 +30,6 @@ interface TurnControlsProps {
 }
 
 const MAX_TURN_CHARS = 2000;
-const MIN_AUDIO_BYTES = 200;
-
-function pickRecorderMimeType(): string | undefined {
-  if (typeof MediaRecorder === "undefined") return undefined;
-  const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/ogg;codecs=opus",
-    "audio/mp4",
-  ];
-  return candidates.find((m) => MediaRecorder.isTypeSupported(m));
-}
 
 export function TurnControls({
   you,
@@ -66,17 +45,6 @@ export function TurnControls({
 }: TurnControlsProps) {
   const [textMode, setTextMode] = useState(false);
   const [text, setText] = useState("");
-  const [recording, setRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [transcribing, setTranscribing] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [voiceRateLimited, setVoiceRateLimited] = useState(false);
-
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const micDisconnectRef = useRef<(() => void) | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const discardOnStopRef = useRef(false);
 
   const isMyTurn = Boolean(
     you && currentSpeaker !== null && currentSpeaker.participant_id === you.id
@@ -86,218 +54,22 @@ export function TurnControls({
     : -1;
   const isHandRaised = myQueueIndex !== -1;
 
-  const stopStreamTracks = useCallback(() => {
-    if (micDisconnectRef.current) {
-      micDisconnectRef.current();
-      micDisconnectRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-  }, []);
-
-  // Notify parent when recording state changes
-  useEffect(() => {
-    onRecordingChange?.(recording);
-  }, [recording, onRecordingChange]);
-
-  // Recording elapsed timer
-  useEffect(() => {
-    if (!recording) {
-      setRecordingSeconds(0);
-      return;
-    }
-    const id = setInterval(() => {
-      setRecordingSeconds((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(id);
-  }, [recording]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      discardOnStopRef.current = true;
-      const rec = recorderRef.current;
-      if (rec && rec.state !== "inactive") {
-        try {
-          rec.stop();
-        } catch {
-          // Ignore
-        }
-      }
-      stopStreamTracks();
-    };
-  }, [stopStreamTracks]);
-
-  // Clear stale voice errors when turn ends
-  useEffect(() => {
-    if (!isMyTurn) {
-      setVoiceError(null);
-      setVoiceRateLimited(false);
-    }
-  }, [isMyTurn]);
-
-  // Abort recording cleanly if the floor leaves this player (e.g. skipped or GD ended)
-  useEffect(() => {
-    if (!isMyTurn && recording) {
-      discardOnStopRef.current = true;
-      const rec = recorderRef.current;
-      if (rec && rec.state !== "inactive") {
-        try {
-          rec.stop();
-        } catch {
-          // Ignore
-        }
-      }
-      setRecording(false);
-      stopStreamTracks();
-    }
-  }, [isMyTurn, recording, stopStreamTracks]);
-
-  // Auto-stop and submit just before per-turn timer expires
-  useEffect(() => {
-    if (
-      recording &&
-      isMyTurn &&
-      turnRemainingSeconds !== null &&
-      turnRemainingSeconds <= 1
-    ) {
-      const rec = recorderRef.current;
-      if (rec && rec.state !== "inactive") {
-        discardOnStopRef.current = false;
-        rec.stop();
-      }
-    }
-  }, [recording, isMyTurn, turnRemainingSeconds]);
-
-  const stopAndSubmitRecording = useCallback(() => {
-    const rec = recorderRef.current;
-    if (rec && rec.state !== "inactive") {
-      discardOnStopRef.current = false;
-      rec.stop();
-    }
-  }, []);
-
-  const startRecording = useCallback(async () => {
-    if (!isMyTurn || disabled || transcribing || recording) return;
-    unlockAudio();
-    setVoiceError(null);
-    setVoiceRateLimited(false);
-
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.mediaDevices?.getUserMedia ||
-      typeof MediaRecorder === "undefined"
-    ) {
-      setVoiceError(
-        "Microphone recording is not supported in this browser. Use text input instead."
-      );
-      return;
-    }
-
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (err) {
-      const name = err instanceof DOMException ? err.name : "";
-      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-        setVoiceError(
-          "Microphone permission was denied. Allow mic access in your browser settings or use text instead."
-        );
-      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-        setVoiceError(
-          "No microphone was found on this device. Connect a mic or use text instead."
-        );
-      } else {
-        setVoiceError("Could not access your microphone.");
-      }
-      return;
-    }
-
-    streamRef.current = stream;
-    micDisconnectRef.current = connectMicStream(stream);
-    chunksRef.current = [];
-    discardOnStopRef.current = false;
-
-    const mimeType = pickRecorderMimeType();
-    let recorder: MediaRecorder;
-    try {
-      recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream);
-    } catch {
-      stopStreamTracks();
-      setVoiceError("Could not initialise audio recorder in this browser.");
-      return;
-    }
-
-    recorderRef.current = recorder;
-
-    recorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) {
-        chunksRef.current.push(ev.data);
-      }
-    };
-
-    recorder.onstop = async () => {
-      setRecording(false);
-      stopStreamTracks();
-      recorderRef.current = null;
-
-      if (discardOnStopRef.current) {
-        chunksRef.current = [];
-        return;
-      }
-
-      const blobType = recorder.mimeType || mimeType || "audio/webm";
-      const blob = new Blob(chunksRef.current, { type: blobType });
-      chunksRef.current = [];
-
-      if (blob.size < MIN_AUDIO_BYTES) {
-        setVoiceError(
-          "Recording was empty. Click the microphone and speak clearly."
-        );
-        return;
-      }
-
-      setTranscribing(true);
-      setVoiceError(null);
-      setVoiceRateLimited(false);
-      try {
-        const res = await transcribeAudio(blob, "en");
-        const cleaned = res.text.trim();
-        if (!cleaned) {
-          setVoiceError("No speech detected. Please try speaking again.");
-          return;
-        }
-        onSubmitTurn(cleaned, "voice");
-      } catch (err) {
-        if (err instanceof ApiError && err.code === "stt_rate_limited") {
-          setVoiceRateLimited(true);
-          setVoiceError(formatSttRateLimitMessage(err.retryAfterSeconds));
-        } else if (err instanceof ApiError) {
-          setVoiceRateLimited(false);
-          setVoiceError(err.message);
-        } else {
-          setVoiceRateLimited(false);
-          setVoiceError("Transcription failed. Please try again.");
-        }
-      } finally {
-        setTranscribing(false);
-      }
-    };
-
-    recorder.start(250);
-    setRecording(true);
-  }, [
+  const {
+    recording,
+    recordingSeconds,
+    transcribing,
+    voiceError,
+    voiceRateLimited,
+    startRecording,
+    stopAndSubmitRecording,
+    clearVoiceError,
+  } = useTurnRecorder({
     isMyTurn,
     disabled,
-    transcribing,
-    recording,
-    stopStreamTracks,
+    turnRemainingSeconds,
     onSubmitTurn,
-  ]);
+    onRecordingChange,
+  });
 
   if (!you) {
     return (
@@ -425,8 +197,7 @@ export function TurnControls({
             <button
               type="button"
               onClick={() => {
-                setVoiceError(null);
-                setVoiceRateLimited(false);
+                clearVoiceError();
                 setTextMode(true);
               }}
               className="ui-focus shrink-0 rounded-chip text-caption font-semibold text-amber-950 underline underline-offset-2 hover:text-ink"
