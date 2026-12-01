@@ -366,6 +366,99 @@ it("marks backend awake on a fast 200 OK without entering waking or polling /hea
     }
   });
 
+  it("promotes silent background wake to overlay via showOverlayIfWaking and hides on landing via hideOverlay", async () => {
+    let healthCalls = 0;
+
+    const monitor = createBackendMonitor({
+      getBaseUrl: () => BASE_URL,
+      simulateColdStart: false,
+      slowRequestMs: 30,
+      pollIntervalMs: 35,
+      estimatedWakeMs: 500,
+      maxWakeMs: 1_500,
+      readyFadeMs: 15,
+      fetchImpl: async () => {
+        healthCalls += 1;
+        if (healthCalls < 3) {
+          throw new TypeError("Failed to fetch");
+        }
+        return jsonResponse({ status: "ok" }, 200);
+      },
+    });
+
+    try {
+      // Silent warm-up on "/" detects cold backend without showing overlay
+      await monitor.warmUpBackend();
+      assert.equal(monitor.getSnapshot().status, "waking");
+      assert.equal(monitor.getSnapshot().overlayVisible, false);
+
+      // Navigating to "/create" promotes overlay immediately
+      monitor.showOverlayIfWaking();
+      assert.equal(monitor.getSnapshot().overlayVisible, true);
+
+      // Navigating back to "/" hides overlay while polling continues
+      monitor.hideOverlay();
+      assert.equal(monitor.getSnapshot().overlayVisible, false);
+      assert.equal(monitor.getSnapshot().status, "waking");
+
+      // Navigating back to "/create" shows overlay again until /health succeeds
+      monitor.showOverlayIfWaking();
+      assert.equal(monitor.getSnapshot().overlayVisible, true);
+
+      await delay(120);
+      assert.equal(monitor.getSnapshot().status, "awake");
+      assert.equal(monitor.getSnapshot().overlayVisible, false);
+    } finally {
+      monitor.dispose();
+    }
+  });
+
+  it("waits for awake when POST /rooms is submitted while backend is already waking", async () => {
+    let roomCalls = 0;
+    let healthCalls = 0;
+
+    const monitor = createBackendMonitor({
+      getBaseUrl: () => BASE_URL,
+      simulateColdStart: false,
+      slowRequestMs: 30,
+      pollIntervalMs: 25,
+      estimatedWakeMs: 500,
+      maxWakeMs: 1_500,
+      readyFadeMs: 15,
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/health")) {
+          healthCalls += 1;
+          if (healthCalls < 3) {
+            return new Response(null, { status: 503 });
+          }
+          return jsonResponse({ status: "ok" }, 200);
+        }
+        roomCalls += 1;
+        return jsonResponse({ code: "WAIT01" }, 201);
+      },
+    });
+
+    try {
+      await monitor.warmUpBackend();
+      assert.equal(monitor.getSnapshot().status, "waking");
+      assert.equal(monitor.getSnapshot().overlayVisible, false);
+
+      // Submit form while still waking -> overlay opens, waits for /health, then executes POST once
+      const res = await monitor.apiFetch(
+        "/rooms",
+        { method: "POST", body: "{}" },
+        { showOverlay: true, retryOnWake: true, actionKey: "create_room" }
+      );
+
+      assert.equal(res.status, 201);
+      assert.equal(roomCalls, 1, "must wait for awake and send POST once");
+      assert.equal(monitor.getSnapshot().status, "awake");
+    } finally {
+      monitor.dispose();
+    }
+  });
+
 async function runAll() {
   let passed = 0;
   let failed = 0;

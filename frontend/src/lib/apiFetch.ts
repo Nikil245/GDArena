@@ -68,13 +68,13 @@ export interface BackendMonitorConfig {
 const WAKING_HTTP_STATUSES = new Set([502, 503, 504]);
 
 const DEFAULT_CONFIG = {
-  slowRequestMs: 3_000,
+  slowRequestMs: 2_500,
   bannerDelayMs: 600,
   wakingGraceMs: 300,
-  pollIntervalMs: 3_000,
+  pollIntervalMs: 2_500,
   healthTimeoutMs: 8_000,
   estimatedWakeMs: 50_000,
-  maxWakeMs: 120_000,
+  maxWakeMs: 90_000,
   readyFadeMs: 650,
   refocusWarmupMs: 10 * 60 * 1000,
 } as const;
@@ -139,6 +139,8 @@ export interface BackendMonitor {
   warmUpBackend: (opts?: { force?: boolean }) => Promise<void>;
   onTabFocus: () => void;
   retryWakeUp: () => void;
+  showOverlayIfWaking: () => void;
+  hideOverlay: () => void;
   notifyWsWakeFailure: () => Promise<void>;
   dispose: () => void;
 }
@@ -612,6 +614,24 @@ export function createBackendMonitor(
     startWaking(true, true);
   };
 
+  const showOverlayIfWaking = () => {
+    if (
+      (snapshot.status === "waking" ||
+        snapshot.status === "slow" ||
+        snapshot.status === "failed") &&
+      !snapshot.overlayVisible
+    ) {
+      clearFadeTimer();
+      emit({ overlayVisible: true, overlayClosing: false });
+    }
+  };
+
+  const hideOverlay = () => {
+    if (snapshot.overlayVisible && !snapshot.overlayClosing) {
+      emit({ overlayVisible: false });
+    }
+  };
+
   const notifyWsWakeFailure = (): Promise<void> => {
     startWaking(true);
     return waitForAwake();
@@ -647,6 +667,16 @@ export function createBackendMonitor(
     const reqSlowMs = options.slowRequestMs ?? slowRequestMs;
 
     try {
+      if (
+        (snapshot.status === "waking" || snapshot.status === "slow") &&
+        retryOnWake &&
+        !suppressWaking &&
+        !isHealthEndpoint
+      ) {
+        startWaking(showOverlay);
+        await waitForAwake();
+      }
+
       const attemptOnce = async (isRetry: boolean): Promise<Response> => {
         const delayBeforeWaking =
           showOverlay &&
@@ -745,6 +775,8 @@ export function createBackendMonitor(
     warmUpBackend,
     onTabFocus,
     retryWakeUp,
+    showOverlayIfWaking,
+    hideOverlay,
     notifyWsWakeFailure,
     dispose,
   };
@@ -758,4 +790,6 @@ export const apiFetch = defaultMonitor.apiFetch;
 export const warmUpBackend = defaultMonitor.warmUpBackend;
 export const notifyTabFocus = defaultMonitor.onTabFocus;
 export const retryWakeUp = defaultMonitor.retryWakeUp;
+export const showOverlayIfWaking = defaultMonitor.showOverlayIfWaking;
+export const hideOverlay = defaultMonitor.hideOverlay;
 export const notifyWsWakeFailure = defaultMonitor.notifyWsWakeFailure;

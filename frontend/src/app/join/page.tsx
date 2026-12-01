@@ -30,7 +30,7 @@ import type { Role, Room } from "@/lib/types";
 function JoinRoomContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { overlayVisible } = useBackendStatus();
+  const { overlayVisible, awakeSignal } = useBackendStatus();
 
   const initialCode = (searchParams.get("code") ?? "").trim().toUpperCase();
   const isNewlyCreated = searchParams.get("created") === "1";
@@ -89,7 +89,7 @@ function JoinRoomContent() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [code]);
+  }, [code, awakeSignal]);
 
   const isRoomFull =
     roomPreview !== null &&

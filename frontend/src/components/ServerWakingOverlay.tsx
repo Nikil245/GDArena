@@ -198,7 +198,9 @@ export function ServerWakingOverlay({
                   Server did not start
                 </h2>
                 <p id={descId} className="mt-1.5 text-sm text-ink-secondary">
-                  The server did not start. Please try again in a minute.
+                  The server took longer than 90 seconds to wake up. Free
+                  hosting can occasionally stall on cold start — please retry in
+                  a moment.
                 </p>
               </div>
             </div>
@@ -210,7 +212,7 @@ export function ServerWakingOverlay({
                 className="ui-btn-primary w-full sm:w-auto"
               >
                 <RefreshCw className="h-4 w-4" strokeWidth={1.75} />
-                Try again
+                Retry
               </button>
               <a
                 href={GITHUB_REPO_URL}
@@ -234,15 +236,14 @@ export function ServerWakingOverlay({
                   id={titleId}
                   className="text-section-title font-semibold text-ink"
                 >
-                  Waking up the server
+                  Waking up the server…
                 </h2>
                 <p
                   id={descId}
                   className="mt-1.5 text-sm leading-relaxed text-ink-secondary"
                 >
-                  This app runs on a free server that sleeps when nobody is
-                  using it. It is starting now, which usually takes under a
-                  minute. You do not need to refresh.
+                  Waking up the server… free hosting sleeps when idle. This
+                  takes up to ~50 seconds.
                 </p>
               </div>
             </div>
