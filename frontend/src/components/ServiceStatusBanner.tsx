@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, PauseCircle } from "lucide-react";
 import { fetchServiceStatus } from "@/lib/api";
 import {
   formatEstimatedResume,
   type RoomServiceBannerState,
 } from "@/lib/serviceStatus";
-import { useBackendStatus } from "./BackendStatusProvider";
 
 const COUNTDOWN_REFRESH_MS = 30_000;
 const BACK_NOTICE_FADE_MS = 4_600;
@@ -167,24 +166,19 @@ export function RoomServiceStatusBanner({
 
 /**
  * Pre-start notice shown above the Setup and Join forms when GET /status
- * reports that LLM quota is exhausted. Waits until the backend is awake so it
- * never triggers the Render waking-up overlay by itself; silently hides on error.
+ * reports that LLM quota is exhausted. Non-blocking; silently hides on error.
  */
 export function PreStartLimitNotice() {
-  const { status: backendStatus } = useBackendStatus();
   const [exhausted, setExhausted] = useState(false);
   const [retryAt, setRetryAt] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const fetchedRef = useRef(false);
 
   useEffect(() => {
-    if (backendStatus !== "ready" || fetchedRef.current) return;
     let cancelled = false;
 
     void fetchServiceStatus()
       .then((res) => {
         if (cancelled) return;
-        fetchedRef.current = true;
         if (res.llm === "exhausted") {
           setExhausted(true);
           setRetryAt(res.retry_at ?? null);
@@ -201,7 +195,7 @@ export function PreStartLimitNotice() {
     return () => {
       cancelled = true;
     };
-  }, [backendStatus]);
+  }, []);
 
   useEffect(() => {
     if (!exhausted || !retryAt) return;

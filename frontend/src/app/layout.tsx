@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { BackendStatusProvider } from "@/components/BackendStatusProvider";
 import "./globals.css";
 
 const SITE_URL = "https://gdarena-4h9r.onrender.com";
@@ -51,7 +50,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="min-h-screen bg-page text-ink antialiased">
-        <BackendStatusProvider>{children}</BackendStatusProvider>
+        {children}
       </body>
     </html>
   );

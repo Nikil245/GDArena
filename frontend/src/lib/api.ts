@@ -132,23 +132,22 @@ async function request<T>(
 
 export function fetchHealth(): Promise<HealthResponse> {
   return request<HealthResponse>("/health", undefined, {
-    showOverlay: false,
-    retryOnWake: false,
+    retryOnTransientError: false,
+    timeoutMs: 10_000,
   });
 }
 
 export function fetchServiceStatus(): Promise<ServiceStatusResponse> {
   return request<ServiceStatusResponse>("/status", undefined, {
-    showOverlay: false,
-    retryOnWake: false,
-    suppressWaking: true,
+    retryOnTransientError: false,
+    timeoutMs: 10_000,
   });
 }
 
 export function fetchTopics(): Promise<TopicsResponse> {
   return request<TopicsResponse>("/topics", undefined, {
-    showOverlay: true,
-    retryOnWake: true,
+    retryOnTransientError: true,
+    timeoutMs: 90_000,
   });
 }
 
@@ -160,19 +159,26 @@ export function createRoom(payload: CreateRoomRequest): Promise<Room> {
       body: JSON.stringify(payload),
     },
     {
-      showOverlay: true,
-      retryOnWake: true,
+      retryOnTransientError: true,
+      timeoutMs: 90_000,
       actionKey: "create_room",
     }
   );
 }
 
-export function fetchRoom(code: string): Promise<RoomSnapshot> {
+export function fetchRoom(
+  code: string,
+  signal?: AbortSignal
+): Promise<RoomSnapshot> {
   const clean = encodeURIComponent(code.trim().toUpperCase());
-  return request<RoomSnapshot>(`/rooms/${clean}`, undefined, {
-    showOverlay: false,
-    retryOnWake: true,
-  });
+  return request<RoomSnapshot>(
+    `/rooms/${clean}`,
+    signal ? { signal } : undefined,
+    {
+      retryOnTransientError: true,
+      timeoutMs: 90_000,
+    }
+  );
 }
 
 export function joinRoom(
@@ -187,8 +193,8 @@ export function joinRoom(
       body: JSON.stringify(payload),
     },
     {
-      showOverlay: true,
-      retryOnWake: true,
+      retryOnTransientError: true,
+      timeoutMs: 90_000,
       actionKey: "join_room",
     }
   );
@@ -205,7 +211,7 @@ export async function fetchReport(
     response = await apiFetch(
       `/rooms/${clean}/report`,
       { cache: "no-store" },
-      { showOverlay: false, retryOnWake: false }
+      { retryOnTransientError: false, timeoutMs: 15_000 }
     );
   } catch (err) {
     if (err instanceof BackendUnavailableError) {
@@ -264,8 +270,8 @@ export async function fetchTestVoice(
         cache: "no-store",
       },
       {
-        showOverlay: true,
-        retryOnWake: true,
+        retryOnTransientError: true,
+        timeoutMs: 90_000,
         actionKey: "test_voice",
       }
     );
@@ -333,10 +339,9 @@ export async function transcribeAudio(
         cache: "no-store",
       },
       {
-        showOverlay: true,
-        retryOnWake: true,
+        retryOnTransientError: true,
+        timeoutMs: 90_000,
         actionKey: "transcribe_audio",
-        slowRequestMs: 8_000,
       }
     );
   } catch (err) {

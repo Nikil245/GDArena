@@ -529,7 +529,7 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: "first-load-cold-start",
     question: "Why can the first load take up to a minute?",
     answer:
-      "The FastAPI backend is hosted on Render's free tier, which puts idle services to sleep. Opening GDArena silently sends a background health ping to wake the server early; if you create or join a room while it is still booting (typically 30 to 60 seconds), a progress overlay shows live status updates and continues automatically as soon as the server is ready.",
+      "The FastAPI backend is hosted on Render's free tier, which puts idle services to sleep. Opening GDArena silently sends a background health ping to wake the server early; if you create or join a room while it is still booting (typically 30 to 60 seconds), the form retries automatically and takes you into the room as soon as the server is ready.",
   },
   {
     id: "without-ai",

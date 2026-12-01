@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -10,14 +10,11 @@ import {
   FileText,
   Loader2,
   Mic,
+  RefreshCw,
   SlidersHorizontal,
   Users,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
-import {
-  useBackendStatus,
-  WarmupBanner,
-} from "@/components/BackendStatusProvider";
 import { PreStartLimitNotice } from "@/components/ServiceStatusBanner";
 import { StyledSelect, type SelectOption } from "@/components/StyledSelect";
 import { ApiError, createRoom } from "@/lib/api";
@@ -56,9 +53,10 @@ const WHAT_YOU_GET_ITEMS = [
   },
 ] as const;
 
+const SLOW_SUBMIT_MS = 3_000;
+
 export default function CreateRoomPage() {
   const router = useRouter();
-  const { overlayVisible } = useBackendStatus();
 
   const [topicMode, setTopicMode] = useState<"custom" | "moderator">(
     "moderator"
@@ -72,11 +70,27 @@ export default function CreateRoomPage() {
   const [joinCodeInput, setJoinCodeInput] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
+  const [slowSubmit, setSlowSubmit] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
 
-  const handleCreate = async (e: FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (!submitting) {
+      setSlowSubmit(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSlowSubmit(true);
+    }, SLOW_SUBMIT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [submitting]);
+
+  const submitCreate = async () => {
+    if (submitting) return;
     setError(null);
+    setCanRetry(false);
 
     if (topicMode === "custom" && !topicText.trim()) {
       setError("Enter a discussion topic or switch to Let moderator choose.");
@@ -122,11 +136,23 @@ export default function CreateRoomPage() {
       }
       if (err instanceof ApiError) {
         setError(err.message);
+        setCanRetry(
+          err.code === "server_unavailable" ||
+            err.code === "network_error" ||
+            err.status >= 500 ||
+            err.status === 0
+        );
       } else {
         setError("Failed to create room. Please try again.");
+        setCanRetry(true);
       }
       setSubmitting(false);
     }
+  };
+
+  const handleCreate = (e: FormEvent) => {
+    e.preventDefault();
+    void submitCreate();
   };
 
   const handleQuickJoin = (e: FormEvent) => {
@@ -141,7 +167,6 @@ export default function CreateRoomPage() {
       <AppHeader />
 
       <main className="app-container py-6 sm:py-10">
-        <WarmupBanner />
         <PreStartLimitNotice />
         <div className="mb-6 sm:mb-8">
           <h1 className="text-page-title font-semibold text-ink sm:text-[28px]">
@@ -169,13 +194,26 @@ export default function CreateRoomPage() {
             {error && (
               <div
                 role="alert"
-                className="mb-5 flex items-start gap-2.5 rounded-control border border-danger-border bg-danger-bg px-3.5 py-2.5 text-sm text-danger-text"
+                className="mb-5 flex flex-wrap items-start justify-between gap-3 rounded-control border border-danger-border bg-danger-bg px-3.5 py-2.5 text-sm text-danger-text"
               >
-                <AlertCircle
-                  className="mt-0.5 h-4 w-4 shrink-0"
-                  strokeWidth={1.75}
-                />
-                <span>{error}</span>
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <AlertCircle
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <span>{error}</span>
+                </div>
+                {canRetry && (
+                  <button
+                    type="button"
+                    onClick={() => void submitCreate()}
+                    disabled={submitting}
+                    className="ui-focus inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-chip border border-danger-border bg-surface px-2.5 py-1 text-xs font-semibold text-danger-text transition-colors duration-150 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Retry
+                  </button>
+                )}
               </div>
             )}
 
@@ -415,7 +453,7 @@ export default function CreateRoomPage() {
               <div className="border-t border-line-subtle pt-5">
                 <button
                   type="submit"
-                  disabled={submitting || overlayVisible}
+                  disabled={submitting}
                   className="ui-btn-primary h-11 w-full px-6 sm:w-auto"
                 >
                   {submitting && (
@@ -425,11 +463,25 @@ export default function CreateRoomPage() {
                       aria-hidden="true"
                     />
                   )}
-                  {submitting ? "Creating Room..." : "Create Room"}
+                  {submitting
+                    ? slowSubmit
+                      ? "Starting server…"
+                      : "Creating Room..."
+                    : "Create Room"}
                   {!submitting && (
                     <ArrowRight className="h-4 w-4" strokeWidth={2} />
                   )}
                 </button>
+                {submitting && slowSubmit && (
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="mt-2.5 text-caption text-ink-muted"
+                  >
+                    Server is waking up (free hosting). This can take up to a
+                    minute — you&apos;ll be taken to the room automatically.
+                  </p>
+                )}
               </div>
             </form>
           </section>

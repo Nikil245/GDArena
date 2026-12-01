@@ -10,14 +10,11 @@ import {
   CheckCircle2,
   Copy,
   Loader2,
+  RefreshCw,
   Shield,
   User,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
-import {
-  useBackendStatus,
-  WarmupBanner,
-} from "@/components/BackendStatusProvider";
 import { PreStartLimitNotice } from "@/components/ServiceStatusBanner";
 import { MicCheck } from "@/components/join/MicCheck";
 import { TablePreview } from "@/components/join/TablePreview";
@@ -27,10 +24,11 @@ import { unlockAudio } from "@/lib/speech";
 import { loadSavedName, saveRoomSession } from "@/lib/storage";
 import type { Role, Room } from "@/lib/types";
 
+const SLOW_SUBMIT_MS = 3_000;
+
 function JoinRoomContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { overlayVisible, readySignal } = useBackendStatus();
 
   const initialCode = (searchParams.get("code") ?? "").trim().toUpperCase();
   const isNewlyCreated = searchParams.get("created") === "1";
@@ -44,7 +42,9 @@ function JoinRoomContent() {
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [slowSubmit, setSlowSubmit] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
@@ -55,6 +55,19 @@ function JoinRoomContent() {
   }, []);
 
   useEffect(() => {
+    if (!submitting) {
+      setSlowSubmit(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSlowSubmit(true);
+    }, SLOW_SUBMIT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [submitting]);
+
+  useEffect(() => {
     const trimmed = code.trim().toUpperCase();
     if (trimmed.length < 4) {
       setRoomPreview(null);
@@ -63,20 +76,23 @@ function JoinRoomContent() {
     }
 
     let cancelled = false;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setPreviewLoading(true);
       setPreviewError(null);
       try {
-        const snap = await fetchRoom(trimmed);
+        const snap = await fetchRoom(trimmed, controller.signal);
         if (cancelled) return;
         setRoomPreview(snap.room);
       } catch (err) {
         if (cancelled) return;
         setRoomPreview(null);
-        if (err instanceof ApiError) {
+        // Only show preview errors for definite HTTP errors (e.g. 404 room not found).
+        // If the backend is waking or unreachable, leave the form usable for Join submit.
+        if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
           setPreviewError(err.message);
         } else {
-          setPreviewError("Could not look up room.");
+          setPreviewError(null);
         }
       } finally {
         if (!cancelled) {
@@ -87,9 +103,10 @@ function JoinRoomContent() {
 
     return () => {
       cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [code, readySignal]);
+  }, [code]);
 
   const isRoomFull =
     roomPreview !== null &&
@@ -126,10 +143,11 @@ function JoinRoomContent() {
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitJoin = async () => {
+    if (submitting) return;
     unlockAudio();
     setSubmitError(null);
+    setCanRetry(false);
 
     const cleanedCode = code.trim().toUpperCase();
     const cleanedName = name.trim();
@@ -165,16 +183,27 @@ function JoinRoomContent() {
       }
       if (err instanceof ApiError) {
         setSubmitError(err.message);
+        setCanRetry(
+          err.code === "server_unavailable" ||
+            err.code === "network_error" ||
+            err.status >= 500 ||
+            err.status === 0
+        );
       } else {
         setSubmitError("Unable to join the room. Please try again.");
+        setCanRetry(true);
       }
       setSubmitting(false);
     }
   };
 
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void submitJoin();
+  };
+
   return (
     <main className="app-container py-6 sm:py-10">
-      <WarmupBanner />
       <PreStartLimitNotice />
       {isNewlyCreated && initialCode && (
         <div
@@ -220,13 +249,26 @@ function JoinRoomContent() {
           {submitError && (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-2 rounded-control border border-danger-border bg-danger-bg px-3.5 py-2.5 text-sm text-danger-text"
+              className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-control border border-danger-border bg-danger-bg px-3.5 py-2.5 text-sm text-danger-text"
             >
-              <AlertCircle
-                className="mt-0.5 h-4 w-4 shrink-0"
-                strokeWidth={1.75}
-              />
-              <span>{submitError}</span>
+              <div className="flex min-w-0 items-start gap-2">
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  strokeWidth={1.75}
+                />
+                <span>{submitError}</span>
+              </div>
+              {canRetry && (
+                <button
+                  type="button"
+                  onClick={() => void submitJoin()}
+                  disabled={submitting}
+                  className="ui-focus inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-chip border border-danger-border bg-surface px-2.5 py-1 text-xs font-semibold text-danger-text transition-colors duration-150 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Retry
+                </button>
+              )}
             </div>
           )}
 
@@ -368,33 +410,47 @@ function JoinRoomContent() {
               </div>
             </div>
 
-            <div className="flex flex-col-reverse gap-3 border-t border-line-subtle pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <Link href="/create" className="ui-btn-secondary w-full sm:w-auto">
-                Back to setup
-              </Link>
+            <div className="border-t border-line-subtle pt-5">
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <Link
+                  href="/create"
+                  className="ui-btn-secondary w-full sm:w-auto"
+                >
+                  Back to setup
+                </Link>
 
-              <button
-                type="submit"
-                disabled={
-                  submitting ||
-                  isFinished ||
-                  Boolean(previewError) ||
-                  overlayVisible
-                }
-                className="ui-btn-primary h-11 w-full px-6 sm:w-auto"
-              >
-                {submitting && (
-                  <Loader2
-                    className="h-4 w-4 animate-spin motion-reduce:animate-none"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                )}
-                {submitting ? "Joining..." : "Join Room"}
-                {!submitting && (
-                  <ArrowRight className="h-4 w-4" strokeWidth={2} />
-                )}
-              </button>
+                <button
+                  type="submit"
+                  disabled={submitting || isFinished || Boolean(previewError)}
+                  className="ui-btn-primary h-11 w-full px-6 sm:w-auto"
+                >
+                  {submitting && (
+                    <Loader2
+                      className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {submitting
+                    ? slowSubmit
+                      ? "Starting server…"
+                      : "Joining..."
+                    : "Join Room"}
+                  {!submitting && (
+                    <ArrowRight className="h-4 w-4" strokeWidth={2} />
+                  )}
+                </button>
+              </div>
+              {submitting && slowSubmit && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="mt-2.5 text-caption text-ink-muted"
+                >
+                  Server is waking up (free hosting). This can take up to a
+                  minute — you&apos;ll be taken to the room automatically.
+                </p>
+              )}
             </div>
           </form>
         </section>

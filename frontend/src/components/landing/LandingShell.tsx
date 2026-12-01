@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { getApiBaseUrl } from "@/lib/config";
 import { LandingNav, type LandingTone } from "./LandingNav";
 
 interface LandingShellProps {
@@ -10,6 +11,7 @@ interface LandingShellProps {
 }
 
 const VALID_TONES = new Set<LandingTone>(["ivory", "slate", "navy"]);
+let landingWarmupSent = false;
 
 /**
  * Observes `[data-tone]` sections with IntersectionObserver and smoothly transitions
@@ -22,6 +24,18 @@ export function LandingShell({
 }: LandingShellProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [activeTone, setActiveTone] = useState<LandingTone>("ivory");
+
+  // One silent background GET /health on first landing load to warm Render early; result ignored.
+  useEffect(() => {
+    if (landingWarmupSent) return;
+    landingWarmupSent = true;
+    void fetch(`${getApiBaseUrl()}/health`, {
+      method: "GET",
+      cache: "no-store",
+    }).catch(() => {
+      // Ignore errors; this is a best-effort warm-up ping only.
+    });
+  }, []);
 
   useEffect(() => {
     const root = rootRef.current;
