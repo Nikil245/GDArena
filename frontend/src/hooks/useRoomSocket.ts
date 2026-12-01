@@ -509,7 +509,7 @@ export function useRoomSocket(
     retryCountRef.current = 0;
     hasConnectedOnceRef.current = false;
     let waitingForWakeRetry = false;
-    let lastAwakeSignal = getBackendStatusSnapshot().awakeSignal;
+    let lastReadySignal = getBackendStatusSnapshot().readySignal;
 
     const clearTimer = () => {
       if (reconnectTimerRef.current !== null) {
@@ -583,7 +583,7 @@ export function useRoomSocket(
         // show the waking overlay and retry automatically once /health succeeds.
         if (!hasConnectedOnceRef.current) {
           const backend = getBackendStatusSnapshot();
-          if (backend.status !== "awake") {
+          if (backend.status !== "ready") {
             waitingForWakeRetry = true;
             void notifyWsWakeFailure()
               .then(() => {
@@ -629,8 +629,8 @@ export function useRoomSocket(
 
     const unsubscribeBackend = subscribeBackendStatus(() => {
       const next = getBackendStatusSnapshot();
-      if (next.awakeSignal > lastAwakeSignal) {
-        lastAwakeSignal = next.awakeSignal;
+      if (next.readySignal > lastReadySignal) {
+        lastReadySignal = next.readySignal;
         if (
           waitingForWakeRetry &&
           !manualCloseRef.current &&

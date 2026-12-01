@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -12,13 +13,12 @@ import { usePathname } from "next/navigation";
 import { Server } from "lucide-react";
 import {
   getBackendStatusSnapshot,
-  hideOverlay,
   notifyTabFocus,
   retryWakeUp,
   SERVER_BACKEND_STATUS_SNAPSHOT,
-  showOverlayIfWaking,
+  startHealthCheck,
+  stopHealthPolling,
   subscribeBackendStatus,
-  warmUpBackend,
   type BackendStatusSnapshot,
 } from "@/lib/apiFetch";
 import { ServerWakingOverlay } from "./ServerWakingOverlay";
@@ -35,6 +35,8 @@ function isBackendRequiredRoute(pathname: string | null): boolean {
 }
 
 export interface BackendStatusContextValue extends BackendStatusSnapshot {
+  /** Derived from the single backend status + active route/requests; never stored as a separate flag. */
+  overlayVisible: boolean;
   retryWakeUp: () => void;
 }
 
@@ -45,15 +47,19 @@ const BackendStatusContext = createContext<BackendStatusContextValue | null>(
 export function BackendStatusProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const routeNeedsBackend = isBackendRequiredRoute(pathname);
+  const prevRouteNeedsBackendRef = useRef(routeNeedsBackend);
+  const wasShowingOverlayRef = useRef(false);
+
   const snapshot = useSyncExternalStore(
     subscribeBackendStatus,
     getBackendStatusSnapshot,
     () => SERVER_BACKEND_STATUS_SNAPSHOT
   );
 
-  // Silent background warm-up ping once on first load + refocus after >10 min
+  // Single mount-level health check + tab focus/visibility re-check.
+  // Cleans up timers and aborts on unmount so React StrictMode double-mount is safe.
   useEffect(() => {
-    void warmUpBackend();
+    startHealthCheck();
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -71,44 +77,65 @@ export function BackendStatusProvider({ children }: { children: ReactNode }) {
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleFocus);
+      stopHealthPolling();
     };
   }, []);
 
-  // Show the waking overlay automatically when landing on /create, /join, or /room/*
-  // while the backend is cold/waking, and keep the landing page (/) unblocked.
+  // When navigating from "/" into a backend-required route (/create, /join, /room/*):
+  // if a stale error occurred while idle on "/", kick off a fresh health check.
   useEffect(() => {
-    if (routeNeedsBackend) {
-      if (
-        snapshot.status === "waking" ||
-        snapshot.status === "slow" ||
-        snapshot.status === "failed"
-      ) {
-        showOverlayIfWaking();
-      } else if (snapshot.status === "unknown") {
-        void warmUpBackend();
+    const enteredBackendRoute =
+      routeNeedsBackend && !prevRouteNeedsBackendRef.current;
+    prevRouteNeedsBackendRef.current = routeNeedsBackend;
+
+    if (enteredBackendRoute) {
+      const current = getBackendStatusSnapshot();
+      if (current.status === "error") {
+        retryWakeUp();
+      } else if (current.status === "unknown") {
+        startHealthCheck();
       }
-    } else if (snapshot.overlayVisible && !snapshot.overlayClosing) {
-      hideOverlay();
     }
-  }, [
-    routeNeedsBackend,
-    snapshot.status,
-    snapshot.overlayVisible,
-    snapshot.overlayClosing,
-  ]);
+  }, [routeNeedsBackend]);
+
+  // Derived overlay visibility: visible only on backend-required routes (or active API wake calls)
+  // when status is "waking", "error", "unknown" past ~2.5s, or during the brief (<=500ms) "Ready" state
+  // right after the overlay was actually visible.
+  const needsOverlay =
+    routeNeedsBackend || snapshot.activeOverlayRequests > 0;
+  const baseWakingVisible =
+    needsOverlay &&
+    (snapshot.status === "waking" ||
+      snapshot.status === "error" ||
+      (snapshot.status === "unknown" && snapshot.unknownSlow));
+  const showBriefReady =
+    needsOverlay &&
+    snapshot.status === "ready" &&
+    snapshot.justBecameReady &&
+    wasShowingOverlayRef.current;
+  const overlayVisible = baseWakingVisible || showBriefReady;
+
+  useEffect(() => {
+    wasShowingOverlayRef.current = overlayVisible;
+  }, [overlayVisible]);
 
   const value = useMemo<BackendStatusContextValue>(
     () => ({
       ...snapshot,
+      overlayVisible,
       retryWakeUp,
     }),
-    [snapshot]
+    [snapshot, overlayVisible]
   );
 
   return (
     <BackendStatusContext.Provider value={value}>
       {children}
-      <ServerWakingOverlay snapshot={snapshot} onRetry={retryWakeUp} />
+      <ServerWakingOverlay
+        snapshot={snapshot}
+        visible={overlayVisible}
+        onRetry={retryWakeUp}
+      />
     </BackendStatusContext.Provider>
   );
 }
@@ -118,6 +145,7 @@ export function useBackendStatus(): BackendStatusContextValue {
   if (!ctx) {
     return {
       ...SERVER_BACKEND_STATUS_SNAPSHOT,
+      overlayVisible: false,
       retryWakeUp,
     };
   }
@@ -130,8 +158,8 @@ export function WarmupBanner() {
   if (
     !warmingInBackground ||
     overlayVisible ||
-    status === "awake" ||
-    status === "failed"
+    status === "ready" ||
+    status === "error"
   ) {
     return null;
   }
@@ -147,4 +175,3 @@ export function WarmupBanner() {
     </div>
   );
 }
-

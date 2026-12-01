@@ -178,7 +178,7 @@ export function PreStartLimitNotice() {
   const fetchedRef = useRef(false);
 
   useEffect(() => {
-    if (backendStatus !== "awake" || fetchedRef.current) return;
+    if (backendStatus !== "ready" || fetchedRef.current) return;
     let cancelled = false;
 
     void fetchServiceStatus()

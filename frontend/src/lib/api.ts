@@ -43,15 +43,24 @@ async function request<T>(
   options?: ApiFetchOptions
 ): Promise<T> {
   let response: Response;
+  const hasJsonBody =
+    init?.body !== undefined &&
+    init?.body !== null &&
+    !(init.body instanceof FormData);
+  const headers =
+    hasJsonBody || init?.headers
+      ? {
+          ...(hasJsonBody ? { "Content-Type": "application/json" } : {}),
+          ...(init?.headers ?? {}),
+        }
+      : undefined;
+
   try {
     response = await apiFetch(
       path,
       {
         ...init,
-        headers: {
-          "Content-Type": "application/json",
-          ...(init?.headers ?? {}),
-        },
+        ...(headers ? { headers } : {}),
         cache: "no-store",
       },
       options

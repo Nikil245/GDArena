@@ -1,29 +1,36 @@
 import { getApiBaseUrl } from "./config";
 
-export type BackendHealthStatus =
-  | "unknown"
-  | "awake"
-  | "waking"
-  | "slow"
-  | "failed";
+export type BackendHealthStatus = "unknown" | "waking" | "ready" | "error";
 
 export type HealthCheckPhase = "idle" | "contacting" | "responded" | "ready";
 
 export interface BackendStatusSnapshot {
+  /** Single source of truth for backend readiness. */
   status: BackendHealthStatus;
-  overlayVisible: boolean;
-  overlayClosing: boolean;
+  /** True when the initial "unknown" probe has been pending past slowRequestMs (~2.5s). */
+  unknownSlow: boolean;
+  /** True briefly (<= 500ms) right after waking -> ready so the overlay can show "Ready" before hiding. */
+  justBecameReady: boolean;
+  /** True while a background warm-up probe is taking longer than bannerDelayMs. */
   warmingInBackground: boolean;
+  /** Current probe phase for user-facing status text. */
   checkPhase: HealthCheckPhase;
+  /** Timestamp when waking/polling began (drives elapsed & countdown display). */
   wakingStartedAt: number | null;
-  lastAwakeAt: number | null;
-  awakeSignal: number;
+  /** Timestamp when the backend was last confirmed ready. */
+  lastReadyAt: number | null;
+  /** Monotonic counter incremented every time the backend becomes ready. */
+  readySignal: number;
+  /** Count of active apiFetch / WS calls currently requesting the overlay while waiting on readiness. */
+  activeOverlayRequests: number;
+  /** Most recent health check error summary (for diagnostics). */
+  lastError: string | null;
 }
 
 export interface ApiFetchOptions {
-  /** Whether a slow or waking request should open the blocking modal overlay (default: true). */
+  /** Whether a waking/slow request should surface the overlay while waiting (default: true). */
   showOverlay?: boolean;
-  /** Whether a network/502/503/504 failure may be retried once after /health succeeds. Defaults to true for GET/HEAD, false otherwise. */
+  /** Whether to wait for backend readiness (and retry once on 502/503/504 or network failure). Defaults to true for GET/HEAD, false otherwise. */
   retryOnWake?: boolean;
   /** Optional per-action key guarding against duplicate concurrent requests (e.g. POST /rooms). */
   actionKey?: string;
@@ -55,7 +62,6 @@ export interface BackendMonitorConfig {
   now?: () => number;
   slowRequestMs?: number;
   bannerDelayMs?: number;
-  wakingGraceMs?: number;
   pollIntervalMs?: number;
   healthTimeoutMs?: number;
   estimatedWakeMs?: number;
@@ -63,6 +69,7 @@ export interface BackendMonitorConfig {
   readyFadeMs?: number;
   refocusWarmupMs?: number;
   simulateColdStart?: boolean;
+  debug?: boolean;
 }
 
 const WAKING_HTTP_STATUSES = new Set([502, 503, 504]);
@@ -70,25 +77,26 @@ const WAKING_HTTP_STATUSES = new Set([502, 503, 504]);
 const DEFAULT_CONFIG = {
   slowRequestMs: 2_500,
   bannerDelayMs: 600,
-  wakingGraceMs: 300,
   pollIntervalMs: 2_500,
   healthTimeoutMs: 8_000,
   estimatedWakeMs: 50_000,
-  maxWakeMs: 90_000,
-  readyFadeMs: 650,
+  maxWakeMs: 120_000,
+  readyFadeMs: 450,
   refocusWarmupMs: 10 * 60 * 1000,
 } as const;
 
 export const SERVER_BACKEND_STATUS_SNAPSHOT: BackendStatusSnapshot =
   Object.freeze({
     status: "unknown",
-    overlayVisible: false,
-    overlayClosing: false,
+    unknownSlow: false,
+    justBecameReady: false,
     warmingInBackground: false,
     checkPhase: "idle",
     wakingStartedAt: null,
-    lastAwakeAt: null,
-    awakeSignal: 0,
+    lastReadyAt: null,
+    readySignal: 0,
+    activeOverlayRequests: 0,
+    lastError: null,
   });
 
 function isDevColdStartSimulationEnabled(): boolean {
@@ -98,12 +106,24 @@ function isDevColdStartSimulationEnabled(): boolean {
   );
 }
 
+function isEnvDebugStatusEnabled(): boolean {
+  const raw = process.env.NEXT_PUBLIC_DEBUG_STATUS?.trim().toLowerCase();
+  return raw === "1" || raw === "true";
+}
+
 function isAbortError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   return (
     (err instanceof DOMException && err.name === "AbortError") ||
     ("name" in err && (err as { name: unknown }).name === "AbortError")
   );
+}
+
+function describeError(err: unknown): string {
+  if (err instanceof Error) {
+    return `${err.name}: ${err.message}`;
+  }
+  return String(err);
 }
 
 function waitWithSignal(
@@ -128,6 +148,15 @@ function waitWithSignal(
   });
 }
 
+export interface StartHealthCheckOptions {
+  /** Force a fresh check even if currently ready or polling. */
+  force?: boolean;
+  /** Enter "waking" immediately instead of starting in "unknown". */
+  immediateWaking?: boolean;
+  /** Reset the waking timer (used on Retry or after an error). */
+  resetTimer?: boolean;
+}
+
 export interface BackendMonitor {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => BackendStatusSnapshot;
@@ -136,11 +165,11 @@ export interface BackendMonitor {
     init?: RequestInit,
     options?: ApiFetchOptions
   ) => Promise<Response>;
-  warmUpBackend: (opts?: { force?: boolean }) => Promise<void>;
+  startHealthCheck: (opts?: StartHealthCheckOptions) => void;
+  stopHealthPolling: () => void;
   onTabFocus: () => void;
   retryWakeUp: () => void;
-  showOverlayIfWaking: () => void;
-  hideOverlay: () => void;
+  waitUntilReady: () => Promise<void>;
   notifyWsWakeFailure: () => Promise<void>;
   dispose: () => void;
 }
@@ -155,33 +184,47 @@ export function createBackendMonitor(
 
   const slowRequestMs = config.slowRequestMs ?? DEFAULT_CONFIG.slowRequestMs;
   const bannerDelayMs = config.bannerDelayMs ?? DEFAULT_CONFIG.bannerDelayMs;
-  const wakingGraceMs = config.wakingGraceMs ?? DEFAULT_CONFIG.wakingGraceMs;
   const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_CONFIG.pollIntervalMs;
   const healthTimeoutMs =
     config.healthTimeoutMs ?? DEFAULT_CONFIG.healthTimeoutMs;
-  const estimatedWakeMs =
-    config.estimatedWakeMs ?? DEFAULT_CONFIG.estimatedWakeMs;
   const maxWakeMs = config.maxWakeMs ?? DEFAULT_CONFIG.maxWakeMs;
-  const readyFadeMs = config.readyFadeMs ?? DEFAULT_CONFIG.readyFadeMs;
+  const readyFadeMs = Math.min(
+    500,
+    config.readyFadeMs ?? DEFAULT_CONFIG.readyFadeMs
+  );
   const refocusWarmupMs =
     config.refocusWarmupMs ?? DEFAULT_CONFIG.refocusWarmupMs;
+  const debugEnabled = config.debug ?? isEnvDebugStatusEnabled();
+
+  const debugLog = (message: string, details?: Record<string, unknown>) => {
+    if (!debugEnabled) return;
+    if (details) {
+      console.debug(`[GDArena:BackendStatus] ${message}`, details);
+    } else {
+      console.debug(`[GDArena:BackendStatus] ${message}`);
+    }
+  };
 
   const listeners = new Set<() => void>();
   const inFlightActions = new Set<string>();
-  const awakeWaiters: Array<{
+  const readyWaiters: Array<{
     resolve: () => void;
     reject: (err: Error) => void;
   }> = [];
 
   let snapshot: BackendStatusSnapshot = { ...SERVER_BACKEND_STATUS_SNAPSHOT };
+
+  // Single-loop generation counter: incremented on every stop/start/ready/error
+  // so stale fetch completions or React StrictMode cleanup aborts can never mutate state.
+  let activeRunId = 0;
+  let loopRunning = false;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
-  let slowTimer: ReturnType<typeof setTimeout> | null = null;
-  let failTimer: ReturnType<typeof setTimeout> | null = null;
-  let fadeTimer: ReturnType<typeof setTimeout> | null = null;
-  let pollInFlight = false;
-  let pollingActive = false;
-  let warmUpInFlight = false;
-  let activeHealthAbort: AbortController | null = null;
+  let slowUnknownTimer: ReturnType<typeof setTimeout> | null = null;
+  let bannerTimer: ReturnType<typeof setTimeout> | null = null;
+  let maxWakeTimer: ReturnType<typeof setTimeout> | null = null;
+  let requestTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  let readyFadeTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeAbort: AbortController | null = null;
 
   // Development-only cold-start simulator state (stripped in production builds)
   const simEnabled =
@@ -196,6 +239,7 @@ export function createBackendMonitor(
   let simLogged = false;
 
   const emit = (patch: Partial<BackendStatusSnapshot>) => {
+    const prevStatus = snapshot.status;
     let changed = false;
     for (const key of Object.keys(patch) as Array<keyof BackendStatusSnapshot>) {
       if (snapshot[key] !== patch[key]) {
@@ -205,6 +249,15 @@ export function createBackendMonitor(
     }
     if (!changed) return;
     snapshot = Object.freeze({ ...snapshot, ...patch });
+    if (patch.status !== undefined && patch.status !== prevStatus) {
+      debugLog("Status transition", {
+        from: prevStatus,
+        to: snapshot.status,
+        checkPhase: snapshot.checkPhase,
+        unknownSlow: snapshot.unknownSlow,
+        lastError: snapshot.lastError,
+      });
+    }
     listeners.forEach((listener) => listener());
   };
 
@@ -216,41 +269,50 @@ export function createBackendMonitor(
     return `${getBaseUrl()}${normalized}`;
   };
 
-  const clearTimers = () => {
+  const clearReadyFadeTimer = () => {
+    if (readyFadeTimer !== null) {
+      clearTimeout(readyFadeTimer);
+      readyFadeTimer = null;
+    }
+  };
+
+  const stopHealthPolling = () => {
+    activeRunId += 1;
+    loopRunning = false;
     if (pollTimer !== null) {
       clearTimeout(pollTimer);
       pollTimer = null;
     }
-    if (slowTimer !== null) {
-      clearTimeout(slowTimer);
-      slowTimer = null;
+    if (slowUnknownTimer !== null) {
+      clearTimeout(slowUnknownTimer);
+      slowUnknownTimer = null;
     }
-    if (failTimer !== null) {
-      clearTimeout(failTimer);
-      failTimer = null;
+    if (bannerTimer !== null) {
+      clearTimeout(bannerTimer);
+      bannerTimer = null;
     }
-    if (activeHealthAbort) {
-      activeHealthAbort.abort();
-      activeHealthAbort = null;
+    if (maxWakeTimer !== null) {
+      clearTimeout(maxWakeTimer);
+      maxWakeTimer = null;
     }
-    pollingActive = false;
-    pollInFlight = false;
-  };
-
-  const clearFadeTimer = () => {
-    if (fadeTimer !== null) {
-      clearTimeout(fadeTimer);
-      fadeTimer = null;
+    if (requestTimeoutTimer !== null) {
+      clearTimeout(requestTimeoutTimer);
+      requestTimeoutTimer = null;
+    }
+    if (activeAbort !== null) {
+      const toAbort = activeAbort;
+      activeAbort = null;
+      toAbort.abort();
     }
   };
 
   const settleWaitersSuccess = () => {
-    const waiters = awakeWaiters.splice(0, awakeWaiters.length);
+    const waiters = readyWaiters.splice(0, readyWaiters.length);
     waiters.forEach((w) => w.resolve());
   };
 
   const settleWaitersFailure = (err: Error) => {
-    const waiters = awakeWaiters.splice(0, awakeWaiters.length);
+    const waiters = readyWaiters.splice(0, readyWaiters.length);
     waiters.forEach((w) => w.reject(err));
   };
 
@@ -306,9 +368,8 @@ export function createBackendMonitor(
       simFirstApiDelayed = true;
       const elapsed = current - simStartMs;
       if (elapsed < 6_000) {
-        // Delay past 3s threshold and return 503 so both waking overlay and retry-after-health run
         await waitWithSignal(
-          Math.min(3_400, simReadyAtMs - current),
+          Math.min(3_000, simReadyAtMs - current),
           init?.signal
         );
         if (now() < simReadyAtMs) {
@@ -318,7 +379,6 @@ export function createBackendMonitor(
           });
         }
       } else {
-        // Hold original request until simulated boot finishes
         await waitWithSignal(simReadyAtMs - current, init?.signal);
       }
       simFinished = true;
@@ -327,314 +387,345 @@ export function createBackendMonitor(
     return fetchFn(url, init);
   };
 
-  const markAwake = () => {
-    clearTimers();
-    const wasOverlayVisible = snapshot.overlayVisible;
-    const nextSignal = snapshot.awakeSignal + 1;
+  const markReady = () => {
+    const wasShowingWakeState =
+      snapshot.status === "waking" ||
+      snapshot.status === "error" ||
+      snapshot.unknownSlow;
 
-    if (wasOverlayVisible && snapshot.overlayClosing) {
+    stopHealthPolling();
+    clearReadyFadeTimer();
+
+    const nextSignal = snapshot.readySignal + 1;
+
+    if (wasShowingWakeState) {
       emit({
-        status: "awake",
-        warmingInBackground: false,
-        lastAwakeAt: now(),
-        awakeSignal: nextSignal,
-      });
-      settleWaitersSuccess();
-      return;
-    }
-
-    clearFadeTimer();
-
-    if (wasOverlayVisible) {
-      emit({
-        status: "awake",
+        status: "ready",
+        unknownSlow: false,
+        justBecameReady: true,
         warmingInBackground: false,
         checkPhase: "ready",
-        overlayVisible: true,
-        overlayClosing: true,
-        lastAwakeAt: now(),
-        awakeSignal: nextSignal,
+        lastReadyAt: now(),
+        readySignal: nextSignal,
+        lastError: null,
       });
       settleWaitersSuccess();
 
-      fadeTimer = setTimeout(() => {
-        fadeTimer = null;
+      readyFadeTimer = setTimeout(() => {
+        readyFadeTimer = null;
         emit({
-          overlayVisible: false,
-          overlayClosing: false,
+          justBecameReady: false,
           checkPhase: "idle",
           wakingStartedAt: null,
         });
       }, readyFadeMs);
     } else {
       emit({
-        status: "awake",
+        status: "ready",
+        unknownSlow: false,
+        justBecameReady: false,
         warmingInBackground: false,
-        overlayVisible: false,
-        overlayClosing: false,
         checkPhase: "idle",
         wakingStartedAt: null,
-        lastAwakeAt: now(),
-        awakeSignal: nextSignal,
+        lastReadyAt: now(),
+        readySignal: nextSignal,
+        lastError: null,
       });
       settleWaitersSuccess();
     }
   };
 
-  const markFailed = () => {
-    clearTimers();
-    clearFadeTimer();
+  const markError = (reason?: string) => {
+    stopHealthPolling();
+    clearReadyFadeTimer();
     emit({
-      status: "failed",
+      status: "error",
+      unknownSlow: false,
+      justBecameReady: false,
       warmingInBackground: false,
-      overlayClosing: false,
+      lastError: reason ?? snapshot.lastError ?? "Timed out waiting for server.",
     });
     settleWaitersFailure(new BackendUnavailableError());
   };
 
-  const scheduleWatchdogs = (startedAt: number) => {
-    if (slowTimer !== null) {
-      clearTimeout(slowTimer);
-      slowTimer = null;
-    }
-    if (failTimer !== null) {
-      clearTimeout(failTimer);
-      failTimer = null;
-    }
+  const runHealthAttempt = async (myRunId: number): Promise<void> => {
+    if (myRunId !== activeRunId || !loopRunning) return;
 
-    const elapsed = now() - startedAt;
-    const msToSlow = Math.max(0, estimatedWakeMs - elapsed);
-    const msToFail = Math.max(0, maxWakeMs - elapsed);
-
-    if (msToFail === 0) {
-      markFailed();
-      return;
-    }
-
-    if (msToSlow === 0) {
-      if (snapshot.status === "waking") {
-        emit({ status: "slow" });
-      }
-    } else {
-      slowTimer = setTimeout(() => {
-        slowTimer = null;
-        if (snapshot.status === "waking") {
-          emit({ status: "slow" });
-        }
-      }, msToSlow);
-    }
-
-    failTimer = setTimeout(() => {
-      failTimer = null;
-      if (snapshot.status === "waking" || snapshot.status === "slow") {
-        markFailed();
-      }
-    }, msToFail);
-  };
-
-  const runHealthPollOnce = async () => {
-    if (!pollingActive || pollInFlight) return;
     if (
       snapshot.wakingStartedAt !== null &&
       now() - snapshot.wakingStartedAt >= maxWakeMs
     ) {
-      markFailed();
+      markError("Exceeded maximum wake wait time.");
       return;
     }
 
-    pollInFlight = true;
+    const healthUrl = resolveUrl("/health");
+    const attemptStart = now();
     const controller = new AbortController();
-    activeHealthAbort = controller;
-    const timeoutId = setTimeout(() => controller.abort(), healthTimeoutMs);
+    activeAbort = controller;
+
+    let timedOut = false;
+    requestTimeoutTimer = setTimeout(() => {
+      timedOut = true;
+      requestTimeoutTimer = null;
+      controller.abort();
+    }, healthTimeoutMs);
+
+    debugLog("Polling /health", { url: healthUrl, status: snapshot.status });
 
     try {
-      const url = resolveUrl("/health");
+      // Plain GET with no custom headers (avoids CORS preflight) and cache: "no-store".
       const res = await runSimulatedOrRealFetch(
-        url,
+        healthUrl,
         { method: "GET", cache: "no-store", signal: controller.signal },
         true
       );
-      clearTimeout(timeoutId);
-      if (activeHealthAbort === controller) {
-        activeHealthAbort = null;
+
+      if (requestTimeoutTimer !== null) {
+        clearTimeout(requestTimeoutTimer);
+        requestTimeoutTimer = null;
+      }
+      if (activeAbort === controller) {
+        activeAbort = null;
       }
 
-      if (!pollingActive) return;
+      // Ignore stale responses from a cancelled/superseded run
+      if (myRunId !== activeRunId || !loopRunning) return;
 
       if (res.ok) {
-        markAwake();
+        debugLog("Health check succeeded", {
+          url: healthUrl,
+          httpStatus: res.status,
+          elapsedMs: now() - attemptStart,
+        });
+        markReady();
         return;
       }
 
-      // Server (or proxy) returned an HTTP response (e.g. 502/503/504)
-      if (snapshot.checkPhase === "contacting" || snapshot.checkPhase === "idle") {
-        emit({ checkPhase: "responded" });
+      const errMsg = `HTTP ${res.status}`;
+      debugLog("Health check non-2xx", {
+        url: healthUrl,
+        httpStatus: res.status,
+        elapsedMs: now() - attemptStart,
+      });
+
+      emit({
+        status: "waking",
+        unknownSlow: false,
+        warmingInBackground: true,
+        checkPhase: "responded",
+        wakingStartedAt: snapshot.wakingStartedAt ?? now(),
+        lastError: errMsg,
+      });
+    } catch (err) {
+      if (requestTimeoutTimer !== null) {
+        clearTimeout(requestTimeoutTimer);
+        requestTimeoutTimer = null;
       }
-    } catch {
-      clearTimeout(timeoutId);
-      if (activeHealthAbort === controller) {
-        activeHealthAbort = null;
+      if (activeAbort === controller) {
+        activeAbort = null;
       }
-      if (!pollingActive) return;
-    } finally {
-      pollInFlight = false;
+
+      // If this run was stopped (e.g. StrictMode unmount or markReady), do NOT touch state.
+      if (myRunId !== activeRunId || !loopRunning) return;
+
+      const errMsg = timedOut
+        ? `Request timed out after ${healthTimeoutMs}ms`
+        : describeError(err);
+
+      debugLog("Health check error", {
+        url: healthUrl,
+        error: errMsg,
+        elapsedMs: now() - attemptStart,
+      });
+
+      emit({
+        status: "waking",
+        unknownSlow: false,
+        warmingInBackground: true,
+        checkPhase:
+          snapshot.checkPhase === "responded" ? "responded" : "contacting",
+        wakingStartedAt: snapshot.wakingStartedAt ?? now(),
+        lastError: errMsg,
+      });
     }
 
-    if (!pollingActive) return;
+    if (myRunId !== activeRunId || !loopRunning) return;
 
     if (
       snapshot.wakingStartedAt !== null &&
       now() - snapshot.wakingStartedAt >= maxWakeMs
     ) {
-      markFailed();
+      markError("Exceeded maximum wake wait time.");
       return;
     }
 
     pollTimer = setTimeout(() => {
       pollTimer = null;
-      void runHealthPollOnce();
+      void runHealthAttempt(myRunId);
     }, pollIntervalMs);
   };
 
-  const startWaking = (showOverlay: boolean, resetTimer = false) => {
-    clearFadeTimer();
-    const isAlreadyWaking =
-      !resetTimer &&
-      (snapshot.status === "waking" || snapshot.status === "slow") &&
-      snapshot.wakingStartedAt !== null;
+  const startHealthCheck = (opts: StartHealthCheckOptions = {}) => {
+    const force = Boolean(opts.force);
+    const immediateWaking = Boolean(opts.immediateWaking);
+    const resetTimer = Boolean(opts.resetTimer);
 
-    const startedAt = isAlreadyWaking
-      ? (snapshot.wakingStartedAt as number)
-      : now();
-    const elapsed = now() - startedAt;
-    const nextStatus: BackendHealthStatus =
-      elapsed >= estimatedWakeMs ? "slow" : "waking";
-    const nextPhase: HealthCheckPhase =
-      !resetTimer && snapshot.checkPhase === "responded"
-        ? "responded"
-        : "contacting";
-
-    emit({
-      status: nextStatus,
-      overlayVisible: showOverlay || snapshot.overlayVisible,
-      overlayClosing: false,
-      checkPhase: nextPhase,
-      wakingStartedAt: startedAt,
-    });
-
-    if (!pollingActive) {
-      pollingActive = true;
-      scheduleWatchdogs(startedAt);
-      void runHealthPollOnce();
-    } else if (resetTimer) {
-      scheduleWatchdogs(startedAt);
-    }
-  };
-
-  const waitForAwake = (): Promise<void> => {
-    if (snapshot.status === "awake") {
-      return Promise.resolve();
-    }
-    if (snapshot.status === "failed") {
-      return Promise.reject(new BackendUnavailableError());
-    }
-    return new Promise<void>((resolve, reject) => {
-      awakeWaiters.push({ resolve, reject });
-    });
-  };
-
-  const warmUpBackend = async (opts?: { force?: boolean }): Promise<void> => {
-    if (warmUpInFlight || pollingActive) return;
     if (
-      !opts?.force &&
-      snapshot.status === "awake" &&
-      snapshot.lastAwakeAt !== null &&
-      now() - snapshot.lastAwakeAt < refocusWarmupMs
+      !force &&
+      !immediateWaking &&
+      snapshot.status === "ready" &&
+      snapshot.lastReadyAt !== null &&
+      now() - snapshot.lastReadyAt < refocusWarmupMs
     ) {
       return;
     }
 
-    warmUpInFlight = true;
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), healthTimeoutMs);
-    const bannerTimerId = setTimeout(() => {
-      if (warmUpInFlight && snapshot.status !== "awake") {
-        emit({ warmingInBackground: true });
+    if (loopRunning && !force) {
+      // Loop already active: only promote unknown -> waking if explicitly requested
+      if (immediateWaking && snapshot.status !== "waking") {
+        emit({
+          status: "waking",
+          unknownSlow: false,
+          warmingInBackground: true,
+          checkPhase:
+            snapshot.checkPhase === "responded" ? "responded" : "contacting",
+          wakingStartedAt: snapshot.wakingStartedAt ?? now(),
+        });
       }
-    }, bannerDelayMs);
-    const slowWarmupId = setTimeout(() => {
-      if (warmUpInFlight && snapshot.status !== "awake") {
-        emit({ warmingInBackground: true });
-        startWaking(false);
-      }
-    }, slowRequestMs);
-
-    try {
-      const res = await runSimulatedOrRealFetch(
-        resolveUrl("/health"),
-        { method: "GET", cache: "no-store", signal: controller.signal },
-        true
-      );
-      clearTimeout(timeoutId);
-      clearTimeout(bannerTimerId);
-      clearTimeout(slowWarmupId);
-
-      if (res.ok) {
-        markAwake();
-      } else {
-        emit({ warmingInBackground: true });
-        startWaking(false);
-        if (snapshot.checkPhase === "contacting") {
-          emit({ checkPhase: "responded" });
-        }
-      }
-    } catch {
-      clearTimeout(timeoutId);
-      clearTimeout(bannerTimerId);
-      clearTimeout(slowWarmupId);
-      emit({ warmingInBackground: true });
-      startWaking(false);
-    } finally {
-      warmUpInFlight = false;
+      return;
     }
+
+    stopHealthPolling();
+    clearReadyFadeTimer();
+
+    const myRunId = activeRunId;
+    loopRunning = true;
+
+    const startedAt =
+      resetTimer || snapshot.wakingStartedAt === null
+        ? now()
+        : snapshot.wakingStartedAt;
+    const elapsed = now() - startedAt;
+    const msToError = Math.max(0, maxWakeMs - elapsed);
+
+    if (msToError === 0) {
+      markError("Exceeded maximum wake wait time.");
+      return;
+    }
+
+    const nextStatus: BackendHealthStatus = immediateWaking
+      ? "waking"
+      : snapshot.status === "waking" && !resetTimer
+      ? "waking"
+      : "unknown";
+
+    emit({
+      status: nextStatus,
+      unknownSlow: false,
+      justBecameReady: false,
+      warmingInBackground: nextStatus === "waking",
+      checkPhase:
+        !resetTimer && snapshot.checkPhase === "responded"
+          ? "responded"
+          : "contacting",
+      wakingStartedAt: startedAt,
+      lastError: resetTimer ? null : snapshot.lastError,
+    });
+
+    debugLog("Started health check loop", {
+      url: resolveUrl("/health"),
+      initialStatus: nextStatus,
+      force,
+      immediateWaking,
+    });
+
+    if (nextStatus === "unknown") {
+      bannerTimer = setTimeout(() => {
+        bannerTimer = null;
+        if (myRunId === activeRunId && snapshot.status !== "ready") {
+          emit({ warmingInBackground: true });
+        }
+      }, bannerDelayMs);
+
+      slowUnknownTimer = setTimeout(() => {
+        slowUnknownTimer = null;
+        if (myRunId === activeRunId && snapshot.status === "unknown") {
+          emit({
+            status: "waking",
+            unknownSlow: true,
+            warmingInBackground: true,
+          });
+        }
+      }, slowRequestMs);
+    }
+
+    maxWakeTimer = setTimeout(() => {
+      maxWakeTimer = null;
+      if (
+        myRunId === activeRunId &&
+        (snapshot.status === "unknown" || snapshot.status === "waking")
+      ) {
+        markError("Exceeded maximum wake wait time.");
+      }
+    }, msToError);
+
+    void runHealthAttempt(myRunId);
+  };
+
+  const waitUntilReady = (): Promise<void> => {
+    if (snapshot.status === "ready") {
+      return Promise.resolve();
+    }
+    if (snapshot.status === "error" && !loopRunning) {
+      return Promise.reject(new BackendUnavailableError());
+    }
+    return new Promise<void>((resolve, reject) => {
+      readyWaiters.push({ resolve, reject });
+    });
   };
 
   const onTabFocus = () => {
+    if (snapshot.status === "error") {
+      // Do not silently erase an explicit error state on window focus; user can click Retry.
+      return;
+    }
     if (
-      snapshot.lastAwakeAt === null ||
-      now() - snapshot.lastAwakeAt > refocusWarmupMs
+      snapshot.status === "unknown" ||
+      snapshot.lastReadyAt === null ||
+      now() - snapshot.lastReadyAt > refocusWarmupMs
     ) {
-      void warmUpBackend();
+      startHealthCheck();
     }
   };
 
   const retryWakeUp = () => {
-    clearTimers();
-    startWaking(true, true);
+    startHealthCheck({ force: true, immediateWaking: true, resetTimer: true });
   };
 
-  const showOverlayIfWaking = () => {
-    if (
-      (snapshot.status === "waking" ||
-        snapshot.status === "slow" ||
-        snapshot.status === "failed") &&
-      !snapshot.overlayVisible
-    ) {
-      clearFadeTimer();
-      emit({ overlayVisible: true, overlayClosing: false });
-    }
-  };
-
-  const hideOverlay = () => {
-    if (snapshot.overlayVisible && !snapshot.overlayClosing) {
-      emit({ overlayVisible: false });
+  const withOverlayRequest = async <T>(
+    enabled: boolean,
+    fn: () => Promise<T>
+  ): Promise<T> => {
+    if (!enabled) return fn();
+    emit({ activeOverlayRequests: snapshot.activeOverlayRequests + 1 });
+    try {
+      return await fn();
+    } finally {
+      emit({
+        activeOverlayRequests: Math.max(0, snapshot.activeOverlayRequests - 1),
+      });
     }
   };
 
   const notifyWsWakeFailure = (): Promise<void> => {
-    startWaking(true);
-    return waitForAwake();
+    return withOverlayRequest(true, () => {
+      startHealthCheck({
+        immediateWaking: true,
+        resetTimer: snapshot.status === "error",
+      });
+      return waitUntilReady();
+    });
   };
 
   const apiFetch = async (
@@ -642,8 +733,8 @@ export function createBackendMonitor(
     init?: RequestInit,
     options: ApiFetchOptions = {}
   ): Promise<Response> => {
-    const showOverlay = options.suppressWaking ? false : (options.showOverlay ?? true);
     const suppressWaking = Boolean(options.suppressWaking);
+    const showOverlay = suppressWaking ? false : (options.showOverlay ?? true);
     const method = (init?.method ?? "GET").toUpperCase();
     const retryOnWake = suppressWaking
       ? false
@@ -663,33 +754,45 @@ export function createBackendMonitor(
       ...init,
       cache: init?.cache ?? "no-store",
     };
-
     const reqSlowMs = options.slowRequestMs ?? slowRequestMs;
 
     try {
-      if (
-        (snapshot.status === "waking" || snapshot.status === "slow") &&
+      // If backend is not yet confirmed ready and this request participates in wake handling,
+      // wait for the single health check loop to confirm readiness before sending.
+      const shouldWaitBeforeSend =
         retryOnWake &&
         !suppressWaking &&
-        !isHealthEndpoint
-      ) {
-        startWaking(showOverlay);
-        await waitForAwake();
+        !isHealthEndpoint &&
+        snapshot.status !== "ready" &&
+        (snapshot.status === "waking" ||
+          snapshot.status === "error" ||
+          loopRunning);
+
+      if (shouldWaitBeforeSend) {
+        await withOverlayRequest(showOverlay, async () => {
+          startHealthCheck({
+            immediateWaking: snapshot.status !== "unknown",
+            resetTimer: snapshot.status === "error",
+          });
+          await waitUntilReady();
+        });
       }
 
       const attemptOnce = async (isRetry: boolean): Promise<Response> => {
-        const delayBeforeWaking =
-          showOverlay &&
-          (snapshot.status === "waking" || snapshot.status === "slow")
-            ? wakingGraceMs
-            : reqSlowMs;
-
         let slowTimerId: ReturnType<typeof setTimeout> | null = null;
+        let overlayHeldForSlow = false;
+
         if (!isRetry && !suppressWaking) {
           slowTimerId = setTimeout(() => {
             slowTimerId = null;
-            startWaking(showOverlay);
-          }, delayBeforeWaking);
+            if (showOverlay && !overlayHeldForSlow) {
+              overlayHeldForSlow = true;
+              emit({
+                activeOverlayRequests: snapshot.activeOverlayRequests + 1,
+              });
+            }
+            startHealthCheck({ immediateWaking: true });
+          }, reqSlowMs);
         }
 
         let response: Response | null = null;
@@ -708,10 +811,23 @@ export function createBackendMonitor(
             clearTimeout(slowTimerId);
             slowTimerId = null;
           }
+          if (overlayHeldForSlow) {
+            overlayHeldForSlow = false;
+            emit({
+              activeOverlayRequests: Math.max(
+                0,
+                snapshot.activeOverlayRequests - 1
+              ),
+            });
+          }
         }
 
         // Caller explicitly aborted the request -> propagate directly
-        if (fetchError !== null && isAbortError(fetchError) && init?.signal?.aborted) {
+        if (
+          fetchError !== null &&
+          isAbortError(fetchError) &&
+          init?.signal?.aborted
+        ) {
           throw fetchError;
         }
 
@@ -720,13 +836,16 @@ export function createBackendMonitor(
 
         // Running server responded (2xx, 400, 401, 404, 409, 422, 500, etc.)
         if (response !== null && !isWakingStatus) {
-          markAwake();
+          markReady();
           return response;
         }
 
-        // Network/CORS-like failure or 502/503/504 -> waking state (unless suppressed)
+        // Network failure or 502/503/504 -> start/continue waking poll loop
         if (!suppressWaking) {
-          startWaking(showOverlay, snapshot.status === "failed");
+          startHealthCheck({
+            immediateWaking: true,
+            resetTimer: snapshot.status === "error",
+          });
           if (
             isHealthEndpoint &&
             response !== null &&
@@ -737,7 +856,7 @@ export function createBackendMonitor(
         }
 
         if (retryOnWake && !isRetry) {
-          await waitForAwake();
+          await withOverlayRequest(showOverlay, () => waitUntilReady());
           return attemptOnce(true);
         }
 
@@ -756,8 +875,8 @@ export function createBackendMonitor(
   };
 
   const dispose = () => {
-    clearTimers();
-    clearFadeTimer();
+    stopHealthPolling();
+    clearReadyFadeTimer();
     settleWaitersFailure(new BackendUnavailableError("Monitor disposed."));
     listeners.clear();
     inFlightActions.clear();
@@ -772,11 +891,11 @@ export function createBackendMonitor(
     },
     getSnapshot: () => snapshot,
     apiFetch,
-    warmUpBackend,
+    startHealthCheck,
+    stopHealthPolling,
     onTabFocus,
     retryWakeUp,
-    showOverlayIfWaking,
-    hideOverlay,
+    waitUntilReady,
     notifyWsWakeFailure,
     dispose,
   };
@@ -787,9 +906,9 @@ const defaultMonitor = createBackendMonitor();
 export const subscribeBackendStatus = defaultMonitor.subscribe;
 export const getBackendStatusSnapshot = defaultMonitor.getSnapshot;
 export const apiFetch = defaultMonitor.apiFetch;
-export const warmUpBackend = defaultMonitor.warmUpBackend;
+export const startHealthCheck = defaultMonitor.startHealthCheck;
+export const stopHealthPolling = defaultMonitor.stopHealthPolling;
 export const notifyTabFocus = defaultMonitor.onTabFocus;
 export const retryWakeUp = defaultMonitor.retryWakeUp;
-export const showOverlayIfWaking = defaultMonitor.showOverlayIfWaking;
-export const hideOverlay = defaultMonitor.hideOverlay;
+export const waitUntilReady = defaultMonitor.waitUntilReady;
 export const notifyWsWakeFailure = defaultMonitor.notifyWsWakeFailure;

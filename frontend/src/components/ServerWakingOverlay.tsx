@@ -15,6 +15,7 @@ const GITHUB_REPO_URL = "https://github.com/Nikil245/GDArena";
 
 interface ServerWakingOverlayProps {
   snapshot: BackendStatusSnapshot;
+  visible: boolean;
   onRetry: () => void;
 }
 
@@ -28,6 +29,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 
 export function ServerWakingOverlay({
   snapshot,
+  visible,
   onRetry,
 }: ServerWakingOverlayProps) {
   const titleId = useId();
@@ -36,27 +38,25 @@ export function ServerWakingOverlay({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  const shouldRender =
-    snapshot.overlayVisible &&
-    (snapshot.status === "waking" ||
-      snapshot.status === "slow" ||
-      snapshot.status === "failed" ||
-      snapshot.overlayClosing);
+  const isError = snapshot.status === "error";
+  const isReady = snapshot.status === "ready";
+  const isWaking =
+    snapshot.status === "waking" ||
+    (snapshot.status === "unknown" && snapshot.unknownSlow);
 
-  // Tick elapsed / remaining every second while waking or slow
+  // Tick elapsed / remaining every second while waking
   useEffect(() => {
-    if (!shouldRender) return;
-    if (snapshot.status !== "waking" && snapshot.status !== "slow") return;
+    if (!visible || !isWaking) return;
     setNowMs(Date.now());
     const id = setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
     return () => clearInterval(id);
-  }, [shouldRender, snapshot.status]);
+  }, [visible, isWaking]);
 
   // Trap focus inside dialog and prevent Escape from dismissing
   useEffect(() => {
-    if (!shouldRender) return;
+    if (!visible) return;
 
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement
@@ -131,11 +131,11 @@ export function ServerWakingOverlay({
       }
       previousFocusRef.current = null;
     };
-  }, [shouldRender]);
+  }, [visible]);
 
-  // Move focus onto the primary retry action when transitioning into the failed state
+  // Move focus onto the primary retry action when transitioning into the error state
   useEffect(() => {
-    if (!shouldRender || snapshot.status !== "failed") return;
+    if (!visible || !isError) return;
     const rafId = requestAnimationFrame(() => {
       const dialog = dialogRef.current;
       if (!dialog) return;
@@ -145,34 +145,30 @@ export function ServerWakingOverlay({
       }
     });
     return () => cancelAnimationFrame(rafId);
-  }, [shouldRender, snapshot.status]);
+  }, [visible, isError]);
 
-  if (!shouldRender) return null;
+  if (!visible) return null;
 
-  const isFailed = snapshot.status === "failed";
-  const isReady = snapshot.checkPhase === "ready" || snapshot.overlayClosing;
   const elapsedSeconds =
     snapshot.wakingStartedAt !== null
       ? Math.max(0, Math.floor((nowMs - snapshot.wakingStartedAt) / 1000))
       : 0;
-  const isSlow =
-    snapshot.status === "slow" || elapsedSeconds >= ESTIMATED_WAKE_SECONDS;
+  const isSlow = elapsedSeconds >= ESTIMATED_WAKE_SECONDS;
   const remainingSeconds = Math.max(1, ESTIMATED_WAKE_SECONDS - elapsedSeconds);
   const progressPct = isReady
     ? 100
     : Math.min(100, Math.round((elapsedSeconds / ESTIMATED_WAKE_SECONDS) * 100));
 
-  const statusLine =
-    isReady
-      ? "Ready"
-      : snapshot.checkPhase === "responded"
-      ? "Server responded, getting ready..."
-      : "Contacting server...";
+  const statusLine = isReady
+    ? "Ready"
+    : snapshot.checkPhase === "responded"
+    ? "Server responded, getting ready..."
+    : "Contacting server...";
 
   return (
     <div
       className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 transition-opacity duration-300 motion-reduce:transition-none ${
-        snapshot.overlayClosing ? "opacity-0" : "opacity-100"
+        isReady ? "opacity-0" : "opacity-100"
       }`}
     >
       <div
@@ -184,7 +180,7 @@ export function ServerWakingOverlay({
         tabIndex={-1}
         className="ui-card w-full max-w-md bg-surface p-6 text-ink focus:outline-none"
       >
-        {isFailed ? (
+        {isError ? (
           <>
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control border border-danger-border bg-danger-bg text-danger-text">
@@ -198,9 +194,8 @@ export function ServerWakingOverlay({
                   Server did not start
                 </h2>
                 <p id={descId} className="mt-1.5 text-sm text-ink-secondary">
-                  The server took longer than 90 seconds to wake up. Free
-                  hosting can occasionally stall on cold start — please retry in
-                  a moment.
+                  The server did not respond within 2 minutes. Free hosting can
+                  occasionally stall on cold start — please retry in a moment.
                 </p>
               </div>
             </div>
