@@ -24,6 +24,7 @@ import { RoomServiceStatusBanner } from "@/components/ServiceStatusBanner";
 import { TimerBanner } from "@/components/TimerBanner";
 import { TranscriptPanel } from "@/components/TranscriptPanel";
 import { TurnControls } from "@/components/TurnControls";
+import { preloadAllAvatarModels } from "@/config/avatars";
 import { useAiSpeech } from "@/hooks/useAiSpeech";
 import { useRoomSocket } from "@/hooks/useRoomSocket";
 import {
@@ -53,6 +54,9 @@ export default function RoomPage({ params }: RoomPageProps) {
     setSession(stored);
     setLayoutMode(loadRoomLayoutMode());
     setSessionLoaded(true);
+    // Start preloading all 8 rigged GLBs as soon as the room code is known
+    // (even while connecting / in the lobby, before the 3D Canvas mounts).
+    preloadAllAvatarModels();
   }, [roomCode]);
 
   const handleSetLayoutMode = useCallback((mode: RoomLayoutMode) => {

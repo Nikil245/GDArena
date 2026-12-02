@@ -386,26 +386,30 @@ export function ParticipantAvatar({
           />
           <mesh
             geometry={g.chairLeg}
-            material={m.chairFrame}
+            material={m.chairWood}
             position={[-0.17, 0.21, 0.17]}
+            scale={[1, 0.42, 1]}
             castShadow
           />
           <mesh
             geometry={g.chairLeg}
-            material={m.chairFrame}
+            material={m.chairWood}
             position={[0.17, 0.21, 0.17]}
+            scale={[1, 0.42, 1]}
             castShadow
           />
           <mesh
             geometry={g.chairLeg}
-            material={m.chairFrame}
+            material={m.chairWood}
             position={[-0.17, 0.21, -0.15]}
+            scale={[1, 0.42, 1]}
             castShadow
           />
           <mesh
             geometry={g.chairLeg}
-            material={m.chairFrame}
+            material={m.chairWood}
             position={[0.17, 0.21, -0.15]}
+            scale={[1, 0.42, 1]}
             castShadow
           />
         </group>

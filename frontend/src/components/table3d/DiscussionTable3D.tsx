@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
+import { Loader2 } from "lucide-react";
+import * as THREE from "three";
+import { preloadAllAvatarModels } from "@/config/avatars";
+import {
+  DEFAULT_SEATING_CONFIG,
+  type SeatingConfig,
+} from "@/config/seating";
+import type { GraphicsQuality } from "@/lib/storage";
 import type { Participant, QueueItem, Room, Speaker } from "@/lib/types";
 import {
   ConferenceRoomScene,
@@ -14,6 +22,7 @@ import {
   type TagDescriptor,
   type TagElementMap,
 } from "./ParticipantTagOverlay";
+import { SeatDebugPanel } from "./SeatDebugPanel";
 
 export interface DiscussionTable3DProps {
   room: Room;
@@ -26,8 +35,11 @@ export interface DiscussionTable3DProps {
   youId: number | null;
   isCompact?: boolean;
   immersive?: boolean;
+  paused?: boolean;
+  graphicsQuality?: GraphicsQuality;
   reducedMotion?: boolean;
   resetCameraSignal?: number;
+  focusSpeakerSignal?: number;
   safeInsets?: TagSafeInsets;
   scoreToasts?: ReadonlyMap<number, string>;
   onWebGLFailure?: () => void;
@@ -44,8 +56,11 @@ export function DiscussionTable3D({
   youId,
   isCompact = false,
   immersive = false,
+  paused = false,
+  graphicsQuality,
   reducedMotion = false,
   resetCameraSignal = 0,
+  focusSpeakerSignal = 0,
   safeInsets,
   scoreToasts,
   onWebGLFailure,
@@ -55,9 +70,34 @@ export function DiscussionTable3D({
       ? true
       : document.visibilityState !== "hidden"
   );
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [seatDebugEnabled, setSeatDebugEnabled] = useState(false);
+  const [seatingConfig, setSeatingConfig] = useState<SeatingConfig>(
+    () => DEFAULT_SEATING_CONFIG
+  );
+  const [showDebugWireframes, setShowDebugWireframes] = useState(false);
   const cleanupContextListenerRef = useRef<(() => void) | null>(null);
   const tagAnchorsRef = useRef<TagAnchorMap>(new Map());
   const tagElementsRef = useRef<TagElementMap>(new Map());
+
+  // Dev-only `?debug=seat` query parameter enables live seating tuner & gizmos
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" || typeof window === "undefined") {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("debug") === "seat") {
+      setSeatDebugEnabled(true);
+      setShowDebugWireframes(true);
+    }
+  }, []);
+
+  const resolvedQuality: GraphicsQuality =
+    graphicsQuality ?? (isCompact ? "low" : "high");
+
+  const handleModelsLoadingChange = useCallback((loading: boolean) => {
+    setModelsLoading(loading);
+  }, []);
 
   useEffect(() => {
     const handleVisibility = () => {
@@ -91,6 +131,11 @@ export function DiscussionTable3D({
 
   const totalPlayerSeats = Math.max(room.max_participants, players.length, 2);
 
+  // Ensure all rigged character models are preloaded using the single-source catalog
+  useEffect(() => {
+    preloadAllAvatarModels();
+  }, []);
+
   const localPlayerIndex = useMemo(
     () =>
       youId !== null ? players.findIndex((player) => player.id === youId) : -1,
@@ -110,6 +155,7 @@ export function DiscussionTable3D({
         isLocalModerator,
         isCompact,
         immersive,
+        seatingConfig,
       }),
     [
       totalPlayerSeats,
@@ -118,6 +164,7 @@ export function DiscussionTable3D({
       isLocalModerator,
       isCompact,
       immersive,
+      seatingConfig,
     ]
   );
 
@@ -239,16 +286,22 @@ export function DiscussionTable3D({
   return (
     <div className={containerClasses}>
       <Canvas
-        dpr={[1, 1.5]}
-        shadows={!isCompact}
-        frameloop={isTabVisible ? "always" : "never"}
+        dpr={resolvedQuality === "high" ? [1, 1.5] : [1, 1]}
+        shadows={resolvedQuality === "high"}
+        frameloop={isTabVisible && !paused ? "always" : "never"}
         camera={{
           fov: immersive ? (isCompact ? 46 : 42) : 44,
-          near: 0.1,
-          far: 45,
+          near: 0.05,
+          far: 200,
           position: initialCameraPos,
         }}
-        gl={{ antialias: true, powerPreference: "default" }}
+        gl={{
+          antialias: true,
+          powerPreference: "default",
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.04,
+          outputColorSpace: THREE.SRGBColorSpace,
+        }}
         onCreated={({ gl }) => {
           cleanupContextListenerRef.current?.();
           const canvas = gl.domElement;
@@ -276,15 +329,50 @@ export function DiscussionTable3D({
           youId={youId}
           isCompact={isCompact}
           immersive={immersive}
+          graphicsQuality={resolvedQuality}
+          seatingConfig={seatingConfig}
+          showDebugWireframes={seatDebugEnabled && showDebugWireframes}
           reducedMotion={reducedMotion}
           resetCameraSignal={resetCameraSignal}
+          focusSpeakerSignal={focusSpeakerSignal}
           safeInsets={safeInsets}
           tagAnchorsRef={tagAnchorsRef}
           tagElementsRef={tagElementsRef}
+          onModelsLoadingChange={handleModelsLoadingChange}
         />
       </Canvas>
 
       <ParticipantTagOverlay tags={tags} tagElementsRef={tagElementsRef} />
+
+      {seatDebugEnabled && (
+        <SeatDebugPanel
+          config={seatingConfig}
+          currentTableRadius={layout.tableRadius}
+          showWireframes={showDebugWireframes}
+          onChange={setSeatingConfig}
+          onToggleWireframes={setShowDebugWireframes}
+          onReset={() => setSeatingConfig(DEFAULT_SEATING_CONFIG)}
+        />
+      )}
+
+      {/* Small flat non-blocking indicator while GLB characters stream in */}
+      {modelsLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={
+            immersive
+              ? "pointer-events-none absolute bottom-[72px] left-3 z-20 inline-flex items-center gap-1.5 rounded-[6px] border border-slate-700 bg-[#0F172A] px-2.5 py-1 text-[11px] font-medium text-slate-200"
+              : "pointer-events-none absolute right-2.5 top-2.5 z-20 inline-flex items-center gap-1.5 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700"
+          }
+        >
+          <Loader2
+            className="h-3 w-3 animate-spin text-blue-400"
+            strokeWidth={2}
+          />
+          <span>Loading participants…</span>
+        </div>
+      )}
 
       {!immersive && (
         <>
@@ -295,7 +383,7 @@ export function DiscussionTable3D({
 
           {/* Subtle camera control hint on tablet/desktop */}
           <div className="pointer-events-none absolute bottom-2.5 right-2.5 z-20 hidden rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-500 sm:block">
-            Drag to look · Scroll to zoom
+            Drag: rotate · Right-drag / WASD: pan · Scroll: zoom
           </div>
         </>
       )}

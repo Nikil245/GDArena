@@ -1,7 +1,12 @@
 import assert from "assert/strict";
 import { computeTableLayout } from "../../components/table3d/layout";
 import { revealSubtitleText } from "../subtitles";
-import { loadRoomLayoutMode, saveRoomLayoutMode } from "../storage";
+import {
+  loadGraphicsQuality,
+  loadRoomLayoutMode,
+  saveGraphicsQuality,
+  saveRoomLayoutMode,
+} from "../storage";
 
 interface TestCase {
   name: string;
@@ -69,6 +74,10 @@ it("frames 6-seat and 10-seat immersive rooms with non-overlapping seats and val
       );
       assert.ok(cam.position[1] > 2.8, "camera must be elevated above table");
       assert.ok(
+        cam.minDistance <= 0.35 && cam.maxDistance >= 60,
+        `free camera distance bounds must allow close-ups and full zoom-out (got [${cam.minDistance}, ${cam.maxDistance}])`
+      );
+      assert.ok(
         dist > cam.minDistance && dist < cam.maxDistance,
         `camera distance (${dist.toFixed(2)}) must lie within [${cam.minDistance}, ${cam.maxDistance}]`
       );
@@ -81,6 +90,13 @@ it("defaults room layout mode to immersive safely when window/localStorage is un
   // Must not throw outside browser
   saveRoomLayoutMode("dashboard");
   assert.equal(loadRoomLayoutMode(), "immersive");
+});
+
+it("defaults graphics quality to low on compact devices and high on desktop safely without localStorage", () => {
+  assert.equal(loadGraphicsQuality(true), "low");
+  assert.equal(loadGraphicsQuality(false), "high");
+  saveGraphicsQuality("low");
+  assert.equal(loadGraphicsQuality(false), "high");
 });
 
 let passed = 0;

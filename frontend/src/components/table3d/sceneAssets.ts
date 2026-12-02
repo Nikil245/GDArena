@@ -2,9 +2,11 @@ import * as THREE from "three";
 
 export interface SceneGeometries {
   chairSeat: THREE.BoxGeometry;
+  chairApron: THREE.BoxGeometry;
   chairBack: THREE.BoxGeometry;
   modChairBack: THREE.BoxGeometry;
   chairLeg: THREE.CylinderGeometry;
+  chairStile: THREE.BoxGeometry;
   chairSpine: THREE.BoxGeometry;
   floorRing: THREE.RingGeometry;
   torso: THREE.CylinderGeometry;
@@ -54,6 +56,7 @@ export interface StaticSceneMaterials {
   tableTop: THREE.MeshStandardMaterial;
   tableFrame: THREE.MeshStandardMaterial;
   chairFrame: THREE.MeshStandardMaterial;
+  chairWood: THREE.MeshStandardMaterial;
   chairCushion: THREE.MeshStandardMaterial;
   modChairCushion: THREE.MeshStandardMaterial;
   modDeskTop: THREE.MeshStandardMaterial;
@@ -75,11 +78,17 @@ export interface SceneAssets {
 
 export function createSceneAssets(): SceneAssets {
   const geometries: SceneGeometries = {
-    chairSeat: new THREE.BoxGeometry(0.42, 0.05, 0.4),
-    chairBack: new THREE.BoxGeometry(0.38, 0.36, 0.045),
-    modChairBack: new THREE.BoxGeometry(0.42, 0.44, 0.05),
-    chairLeg: new THREE.CylinderGeometry(0.018, 0.016, 0.42, 8),
-    chairSpine: new THREE.BoxGeometry(0.04, 0.28, 0.025),
+    // Real-world conference chair proportions (width 0.44m, depth 0.42m, cushion 0.045m)
+    chairSeat: new THREE.BoxGeometry(0.44, 0.045, 0.42),
+    chairApron: new THREE.BoxGeometry(0.4, 0.032, 0.38),
+    // Refined upholstered lumbar/upper backrest (top reaches ~0.90m, no oversized dark slab)
+    chairBack: new THREE.BoxGeometry(0.41, 0.31, 0.038),
+    modChairBack: new THREE.BoxGeometry(0.43, 0.35, 0.04),
+    // Unit-height tapered wooden leg scaled dynamically to exact seatHeight
+    chairLeg: new THREE.CylinderGeometry(0.019, 0.013, 1.0, 10),
+    // Slim vertical wooden backrest uprights (left & right stiles)
+    chairStile: new THREE.BoxGeometry(0.026, 0.38, 0.024),
+    chairSpine: new THREE.BoxGeometry(0.042, 0.28, 0.024),
     floorRing: new THREE.RingGeometry(0.42, 0.52, 32),
 
     torso: new THREE.CylinderGeometry(0.16, 0.145, 0.42, 12),
@@ -217,15 +226,22 @@ export function createSceneAssets(): SceneAssets {
       roughness: 0.72,
       metalness: 0.15,
     }),
+    // Warm walnut wood frame/legs that contrast cleanly with floor & fabric upholstery
+    chairWood: new THREE.MeshStandardMaterial({
+      color: "#4A3423",
+      roughness: 0.76,
+      metalness: 0.04,
+    }),
+    // Soft slate-blue upholstered fabric clearly visible against warm wood floor & room
     chairCushion: new THREE.MeshStandardMaterial({
-      color: "#334155",
-      roughness: 0.88,
-      metalness: 0.02,
+      color: "#5A7188",
+      roughness: 0.9,
+      metalness: 0.0,
     }),
     modChairCushion: new THREE.MeshStandardMaterial({
-      color: "#1E293B",
-      roughness: 0.85,
-      metalness: 0.04,
+      color: "#3F536B",
+      roughness: 0.88,
+      metalness: 0.0,
     }),
     modDeskTop: new THREE.MeshStandardMaterial({
       color: "#B8A287",

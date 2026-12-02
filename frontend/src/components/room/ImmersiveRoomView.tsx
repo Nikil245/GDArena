@@ -21,6 +21,7 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  Crosshair,
   Hand,
   Keyboard,
   LayoutDashboard,
@@ -38,6 +39,7 @@ import {
   Send,
   Shield,
   SkipForward,
+  SlidersHorizontal,
   Smartphone,
   Square,
   Timer,
@@ -68,10 +70,13 @@ import {
 import { formatCategory, formatScore, formatSeconds } from "@/lib/format";
 import { unlockAudio } from "@/lib/speech";
 import {
+  loadGraphicsQuality,
   loadRotateHintDismissed,
   loadTableViewMode,
+  saveGraphicsQuality,
   saveRotateHintDismissed,
   saveTableViewMode,
+  type GraphicsQuality,
   type TableViewMode,
 } from "@/lib/storage";
 import type { RoomSnapshot } from "@/lib/types";
@@ -135,6 +140,8 @@ export function ImmersiveRoomView({
 
   const [mounted, setMounted] = useState(false);
   const [tableViewMode, setTableViewMode] = useState<TableViewMode>("3d");
+  const [hasMounted3D, setHasMounted3D] = useState(false);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>("high");
   const [webglSupported, setWebglSupported] = useState(true);
   const [sceneFailed, setSceneFailed] = useState(false);
   const [isCompact, setIsCompact] = useState(false);
@@ -146,6 +153,7 @@ export function ImmersiveRoomView({
   const [fullscreenSupported, setFullscreenSupported] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [resetCameraSignal, setResetCameraSignal] = useState(0);
+  const [focusSpeakerSignal, setFocusSpeakerSignal] = useState(0);
 
   const [activeDrawer, setActiveDrawer] = useState<DrawerTab>(null);
   const [topicExpanded, setTopicExpanded] = useState(false);
@@ -218,6 +226,8 @@ export function ImmersiveRoomView({
 
     const compactMq = window.matchMedia("(max-width: 639px)");
     const motionMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    setGraphicsQuality(loadGraphicsQuality(compactMq.matches));
 
     const syncViewport = () => {
       const compact = compactMq.matches;
@@ -341,6 +351,14 @@ export function ImmersiveRoomView({
     saveTableViewMode(mode);
   }, []);
 
+  const handleToggleQuality = useCallback(() => {
+    setGraphicsQuality((prev) => {
+      const next: GraphicsQuality = prev === "high" ? "low" : "high";
+      saveGraphicsQuality(next);
+      return next;
+    });
+  }, []);
+
   const handleSceneFailure = useCallback(() => {
     setSceneFailed(true);
   }, []);
@@ -397,6 +415,19 @@ export function ImmersiveRoomView({
   const canRender3D = webglSupported && !sceneFailed;
   const showing3D = mounted && tableViewMode === "3d" && canRender3D;
   const fallbackNotice = mounted && tableViewMode === "3d" && !canRender3D;
+
+  // Latch 3D mounted once shown so toggling 3D <-> 2D hides/pauses the Canvas
+  // without destroying WebGL context or re-mounting characters.
+  useEffect(() => {
+    if (showing3D && !hasMounted3D) {
+      setHasMounted3D(true);
+    }
+  }, [showing3D, hasMounted3D]);
+  const hasActiveSpeaker = Boolean(
+    (aiSpeech.aiSpeakingParticipantId !== null && !llmExhausted) ||
+      (snapshot.current_speaker !== null &&
+        !(snapshot.current_speaker.is_ai && llmExhausted))
+  );
 
   const isLowTime = isRunning && snapshot.timer.remaining_seconds <= 60;
   const isLowTurn =
@@ -486,37 +517,53 @@ export function ImmersiveRoomView({
       ref={containerRef}
       className="relative h-[100dvh] w-full overflow-hidden bg-[#3B3026] text-white"
     >
-      {/* Full-viewport 3D (or 2D fallback) room canvas */}
+      {/* Full-viewport 3D (kept mounted & paused across 3D <-> 2D toggles) + 2D view */}
       <div className="absolute inset-0 z-0">
-        {!mounted ? (
+        {!mounted && (
           <div className="flex h-full w-full items-center justify-center bg-[#3B3026] text-xs font-medium text-slate-300">
             Preparing Discussion Room…
           </div>
-        ) : showing3D ? (
-          <Table3DErrorBoundary
-            fallback={fallback2D}
-            onError={handleSceneFailure}
+        )}
+
+        {mounted && canRender3D && (showing3D || hasMounted3D) && (
+          <div
+            aria-hidden={!showing3D}
+            className={
+              showing3D
+                ? "absolute inset-0 z-0"
+                : "pointer-events-none invisible absolute inset-0 z-0"
+            }
           >
-            <DiscussionTable3D
-              room={snapshot.room}
-              participants={snapshot.participants}
-              currentSpeaker={snapshot.current_speaker}
-              ttsSpeakingParticipantId={aiSpeech.aiSpeakingParticipantId}
-              isHumanRecording={isHumanRecording}
-              aiPaused={llmExhausted}
-              queue={snapshot.queue}
-              youId={you?.id ?? null}
-              isCompact={isCompact}
-              immersive
-              reducedMotion={reducedMotion}
-              resetCameraSignal={resetCameraSignal}
-              safeInsets={safeInsets}
-              scoreToasts={scoreToasts}
-              onWebGLFailure={handleSceneFailure}
-            />
-          </Table3DErrorBoundary>
-        ) : (
-          fallback2D
+            <Table3DErrorBoundary
+              fallback={fallback2D}
+              onError={handleSceneFailure}
+            >
+              <DiscussionTable3D
+                room={snapshot.room}
+                participants={snapshot.participants}
+                currentSpeaker={snapshot.current_speaker}
+                ttsSpeakingParticipantId={aiSpeech.aiSpeakingParticipantId}
+                isHumanRecording={isHumanRecording}
+                aiPaused={llmExhausted}
+                queue={snapshot.queue}
+                youId={you?.id ?? null}
+                isCompact={isCompact}
+                immersive
+                paused={!showing3D}
+                graphicsQuality={graphicsQuality}
+                reducedMotion={reducedMotion}
+                resetCameraSignal={resetCameraSignal}
+                focusSpeakerSignal={focusSpeakerSignal}
+                safeInsets={safeInsets}
+                scoreToasts={scoreToasts}
+                onWebGLFailure={handleSceneFailure}
+              />
+            </Table3DErrorBoundary>
+          </div>
+        )}
+
+        {mounted && !showing3D && (
+          <div className="relative z-10 h-full w-full">{fallback2D}</div>
         )}
       </div>
 
@@ -786,15 +833,53 @@ export function ImmersiveRoomView({
               </div>
 
               {showing3D && (
-                <button
-                  type="button"
-                  onClick={() => setResetCameraSignal((n) => n + 1)}
-                  title="Reset camera to full table framing"
-                  className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] px-2.5 text-[11px] font-medium text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
-                >
-                  <RotateCcw className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                  <span className="hidden min-[360px]:inline">Reset view</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setResetCameraSignal((n) => n + 1)}
+                    title="Reset camera to full table framing"
+                    className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] px-2.5 text-[11px] font-medium text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                  >
+                    <RotateCcw className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    <span className="hidden min-[360px]:inline">Reset view</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFocusSpeakerSignal((n) => n + 1)}
+                    disabled={!hasActiveSpeaker}
+                    title={
+                      hasActiveSpeaker
+                        ? "Focus camera on active speaker"
+                        : "No active speaker to focus"
+                    }
+                    className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] px-2.5 text-[11px] font-medium text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                  >
+                    <Crosshair className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    <span className="hidden sm:inline">Focus speaker</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleQuality}
+                    aria-pressed={graphicsQuality === "high"}
+                    title={
+                      graphicsQuality === "high"
+                        ? "Graphics quality: High (shadows on). Click to switch to Low."
+                        : "Graphics quality: Low (shadows off, lower DPR). Click to switch to High."
+                    }
+                    className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] px-2.5 text-[11px] font-medium text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                  >
+                    <SlidersHorizontal
+                      className="h-3 w-3 shrink-0 text-slate-400"
+                      strokeWidth={1.75}
+                    />
+                    <span className="hidden md:inline">Quality:</span>
+                    <span className="font-semibold text-white">
+                      {graphicsQuality === "high" ? "High" : "Low"}
+                    </span>
+                  </button>
+                </>
               )}
             </div>
 

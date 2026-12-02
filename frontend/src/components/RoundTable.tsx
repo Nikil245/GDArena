@@ -2,10 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Box, Hand, LayoutGrid } from "lucide-react";
 import {
+  Box,
+  Crosshair,
+  Hand,
+  LayoutGrid,
+  RotateCcw,
+  SlidersHorizontal,
+} from "lucide-react";
+import {
+  loadGraphicsQuality,
   loadTableViewMode,
+  saveGraphicsQuality,
   saveTableViewMode,
+  type GraphicsQuality,
   type TableViewMode,
 } from "@/lib/storage";
 import type { Participant, QueueItem, Room, Speaker } from "@/lib/types";
@@ -49,9 +59,13 @@ export function RoundTable({
 }: RoundTableProps) {
   const [mounted, setMounted] = useState(false);
   const [viewMode, setViewMode] = useState<TableViewMode>("3d");
+  const [hasMounted3D, setHasMounted3D] = useState(false);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>("high");
   const [webglSupported, setWebglSupported] = useState(true);
   const [sceneFailed, setSceneFailed] = useState(false);
   const [isCompact, setIsCompact] = useState(false);
+  const [resetCameraSignal, setResetCameraSignal] = useState(0);
+  const [focusSpeakerSignal, setFocusSpeakerSignal] = useState(0);
 
   useEffect(() => {
     setViewMode(loadTableViewMode());
@@ -60,6 +74,7 @@ export function RoundTable({
     const mediaQuery = window.matchMedia("(max-width: 639px)");
     const syncCompact = () => setIsCompact(mediaQuery.matches);
     syncCompact();
+    setGraphicsQuality(loadGraphicsQuality(mediaQuery.matches));
 
     if (typeof mediaQuery.addEventListener === "function") {
       mediaQuery.addEventListener("change", syncCompact);
@@ -83,6 +98,14 @@ export function RoundTable({
     saveTableViewMode(mode);
   }, []);
 
+  const handleToggleQuality = useCallback(() => {
+    setGraphicsQuality((prev) => {
+      const next: GraphicsQuality = prev === "high" ? "low" : "high";
+      saveGraphicsQuality(next);
+      return next;
+    });
+  }, []);
+
   const handleSceneFailure = useCallback(() => {
     setSceneFailed(true);
   }, []);
@@ -91,6 +114,16 @@ export function RoundTable({
   const canRender3D = webglSupported && !sceneFailed;
   const showing3D = mounted && viewMode === "3d" && canRender3D;
   const fallbackNotice = mounted && viewMode === "3d" && !canRender3D;
+
+  useEffect(() => {
+    if (showing3D && !hasMounted3D) {
+      setHasMounted3D(true);
+    }
+  }, [showing3D, hasMounted3D]);
+  const hasActiveSpeaker = Boolean(
+    (ttsSpeakingParticipantId !== null && !aiPaused) ||
+      (currentSpeaker !== null && !(currentSpeaker.is_ai && aiPaused))
+  );
 
   const fallback2D = (
     <RoundTable2D
@@ -124,6 +157,47 @@ export function RoundTable({
                 Queue: {queue.map((q) => q.name).join(", ")}
               </span>
             </span>
+          )}
+
+          {showing3D && (
+            <div className="inline-flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setResetCameraSignal((n) => n + 1)}
+                title="Reset camera to default table view"
+                className="ui-focus inline-flex min-h-[28px] items-center gap-1 rounded-chip border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:border-line-strong hover:text-ink"
+              >
+                <RotateCcw className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                <span className="hidden sm:inline">Reset</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFocusSpeakerSignal((n) => n + 1)}
+                disabled={!hasActiveSpeaker}
+                title={
+                  hasActiveSpeaker
+                    ? "Focus camera on active speaker"
+                    : "No active speaker to focus"
+                }
+                className="ui-focus inline-flex min-h-[28px] items-center gap-1 rounded-chip border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Crosshair className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                <span className="hidden sm:inline">Speaker</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleQuality}
+                aria-pressed={graphicsQuality === "high"}
+                title={`Graphics quality: ${graphicsQuality === "high" ? "High" : "Low"}`}
+                className="ui-focus inline-flex min-h-[28px] items-center gap-1 rounded-chip border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:border-line-strong hover:text-ink"
+              >
+                <SlidersHorizontal
+                  className="h-3 w-3 shrink-0"
+                  strokeWidth={1.75}
+                />
+                <span>{graphicsQuality === "high" ? "High" : "Low"}</span>
+              </button>
+            </div>
           )}
 
           {/* 2D / 3D View Toggle */}
@@ -178,26 +252,43 @@ export function RoundTable({
         <div className="flex h-[270px] w-full items-center justify-center rounded-control border border-line bg-subtle text-caption font-medium text-ink-muted sm:h-[430px] lg:h-[470px]">
           Preparing Discussion Table...
         </div>
-      ) : showing3D ? (
-        <Table3DErrorBoundary
-          fallback={fallback2D}
-          onError={handleSceneFailure}
-        >
-          <DiscussionTable3D
-            room={room}
-            participants={participants}
-            currentSpeaker={currentSpeaker}
-            ttsSpeakingParticipantId={ttsSpeakingParticipantId}
-            isHumanRecording={isHumanRecording}
-            aiPaused={aiPaused}
-            queue={queue}
-            youId={youId}
-            isCompact={isCompact}
-            onWebGLFailure={handleSceneFailure}
-          />
-        </Table3DErrorBoundary>
       ) : (
-        fallback2D
+        <div className="relative">
+          {canRender3D && (showing3D || hasMounted3D) && (
+            <div
+              aria-hidden={!showing3D}
+              className={
+                showing3D
+                  ? "block"
+                  : "pointer-events-none invisible absolute inset-0 h-[270px] overflow-hidden sm:h-[430px] lg:h-[470px]"
+              }
+            >
+              <Table3DErrorBoundary
+                fallback={fallback2D}
+                onError={handleSceneFailure}
+              >
+                <DiscussionTable3D
+                  room={room}
+                  participants={participants}
+                  currentSpeaker={currentSpeaker}
+                  ttsSpeakingParticipantId={ttsSpeakingParticipantId}
+                  isHumanRecording={isHumanRecording}
+                  aiPaused={aiPaused}
+                  queue={queue}
+                  youId={youId}
+                  isCompact={isCompact}
+                  paused={!showing3D}
+                  graphicsQuality={graphicsQuality}
+                  resetCameraSignal={resetCameraSignal}
+                  focusSpeakerSignal={focusSpeakerSignal}
+                  onWebGLFailure={handleSceneFailure}
+                />
+              </Table3DErrorBoundary>
+            </div>
+          )}
+
+          {!showing3D && fallback2D}
+        </div>
       )}
     </section>
   );

@@ -2,12 +2,14 @@ import type { StoredSession } from "./types";
 
 export type TableViewMode = "3d" | "2d";
 export type RoomLayoutMode = "immersive" | "dashboard";
+export type GraphicsQuality = "high" | "low";
 
 const SESSION_PREFIX = "gdarena:session:";
 const PROFILE_KEY = "gdarena:player_profile";
 const TABLE_VIEW_KEY = "gdarena:table_view_mode";
 const ROOM_LAYOUT_KEY = "gdarena:room_layout_mode";
 const ROTATE_HINT_KEY = "gdarena:rotate_hint_dismissed";
+const GRAPHICS_QUALITY_KEY = "gdarena:graphics_quality";
 
 function keyForRoom(code: string): string {
   return `${SESSION_PREFIX}${code.trim().toUpperCase()}`;
@@ -175,6 +177,27 @@ export function saveRotateHintDismissed(): void {
   if (!isBrowser()) return;
   try {
     window.localStorage.setItem(ROTATE_HINT_KEY, "1");
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function loadGraphicsQuality(isCompactDevice: boolean): GraphicsQuality {
+  const fallback: GraphicsQuality = isCompactDevice ? "low" : "high";
+  if (!isBrowser()) return fallback;
+  try {
+    const raw = window.localStorage.getItem(GRAPHICS_QUALITY_KEY);
+    if (raw === "low" || raw === "high") return raw;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveGraphicsQuality(quality: GraphicsQuality): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(GRAPHICS_QUALITY_KEY, quality);
   } catch {
     // Ignore storage quota / privacy mode errors
   }
