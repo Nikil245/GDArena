@@ -395,6 +395,42 @@ function applyRelaxedFingerPose(bones: Map<string, BoneBindInfo>): void {
   }
 }
 
+const BONE_NAME_ALIASES: Record<string, string> = {
+  Pelvis: "Hips",
+  pelvis: "Hips",
+  hips: "Hips",
+  L_Thigh: "LeftUpLeg",
+  LeftThigh: "LeftUpLeg",
+  R_Thigh: "RightUpLeg",
+  RightThigh: "RightUpLeg",
+  L_Calf: "LeftLeg",
+  LeftShin: "LeftLeg",
+  R_Calf: "RightLeg",
+  RightShin: "RightLeg",
+  L_Foot: "LeftFoot",
+  R_Foot: "RightFoot",
+  L_Toe0: "LeftToeBase",
+  R_Toe0: "RightToeBase",
+  L_Clavicle: "LeftShoulder",
+  R_Clavicle: "RightShoulder",
+  L_UpperArm: "LeftArm",
+  R_UpperArm: "RightArm",
+  L_Forearm: "LeftForeArm",
+  R_Forearm: "RightForeArm",
+  L_Hand: "LeftHand",
+  R_Hand: "RightHand",
+};
+
+/** Normalises Mixamo / Rocketbox / Bip01 bone names to canonical humanoid keys. */
+export function normalizeBoneName(rawName: string): string {
+  const stripped = rawName
+    .replace(/^mixamorig\d*:?/i, "")
+    .replace(/^Bip\d+[\s_]+/i, "")
+    .replace(/^Armature[\s_.:]+/i, "")
+    .trim();
+  return BONE_NAME_ALIASES[stripped] ?? stripped;
+}
+
 /**
  * Captures the immutable standing bind-pose snapshot once per cloned rig,
  * including exact skinned-mesh standing height, sole offset, and back surfaces.
@@ -415,14 +451,19 @@ function captureBindPoseSnapshot(clonedScene: THREE.Object3D): BindPoseSnapshot 
       const parentRootQuat = obj.parent
         ? getRootSpaceQuaternion(obj.parent, clonedScene, new THREE.Quaternion())
         : new THREE.Quaternion();
-      bones.set(obj.name, {
+      const bindInfo: BoneBindInfo = {
         bone: obj,
         localPos: obj.position.clone(),
         localQuat: obj.quaternion.clone(),
         rootQuat,
         parentRootQuat,
         parentRootQuatInv: parentRootQuat.clone().invert(),
-      });
+      };
+      bones.set(obj.name, bindInfo);
+      const canonical = normalizeBoneName(obj.name);
+      if (canonical && canonical !== obj.name && !bones.has(canonical)) {
+        bones.set(canonical, bindInfo);
+      }
     }
 
     if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
@@ -1218,27 +1259,10 @@ export function useAvatarAnimation({
       }
     }
 
-    const mixer = new THREE.AnimationMixer(clonedScene);
-    const actions: Record<ClipName, THREE.AnimationAction> = {
-      idleRest: mixer.clipAction(clips.idleRest),
-      speakA: mixer.clipAction(clips.speakA),
-      speakB: mixer.clipAction(clips.speakB),
-      speakC: mixer.clipAction(clips.speakC),
-      speakD: mixer.clipAction(clips.speakD),
-      raiseHand: mixer.clipAction(clips.raiseHand),
-    };
-
-    Object.values(actions).forEach((action) => {
-      action.setLoop(THREE.LoopRepeat, Infinity);
-    });
-    actions.idleRest.play();
-    mixer.update(idlePhase % 4.0);
-
     return {
       bones,
       morphBindings,
-      mixer,
-      actions,
+      clips,
       headBone: bones.get("Head")?.bone ?? null,
       hipsBone: bones.get("Hips")?.bone ?? null,
       leftFootBone: bones.get("LeftFoot")?.bone ?? null,
@@ -1252,15 +1276,7 @@ export function useAvatarAnimation({
     resolved,
     seatingConfig,
     tableRadius,
-    idlePhase,
   ]);
-
-  useEffect(() => {
-    return () => {
-      rig.mixer.stopAllAction();
-      rig.mixer.uncacheRoot(clonedScene);
-    };
-  }, [rig, clonedScene]);
 
   // Persistent per-character animation state (zero per-frame allocations)
   const animStateRef = useRef({
@@ -1290,22 +1306,59 @@ export function useAvatarAnimation({
     qScratch: new THREE.Quaternion(),
   });
 
+  // StrictMode-safe AnimationMixer lifecycle: create mixer + actions inside
+  // useEffect (never in useMemo) so StrictMode's cleanup -> remount creates a
+  // fresh mixer instead of calling .play() on actions whose root was uncached.
+  const mixerBundleRef = useRef<{
+    mixer: THREE.AnimationMixer;
+    actions: Record<ClipName, THREE.AnimationAction>;
+  } | null>(null);
+
+  useEffect(() => {
+    const mixer = new THREE.AnimationMixer(clonedScene);
+    const actions: Record<ClipName, THREE.AnimationAction> = {
+      idleRest: mixer.clipAction(rig.clips.idleRest),
+      speakA: mixer.clipAction(rig.clips.speakA),
+      speakB: mixer.clipAction(rig.clips.speakB),
+      speakC: mixer.clipAction(rig.clips.speakC),
+      speakD: mixer.clipAction(rig.clips.speakD),
+      raiseHand: mixer.clipAction(rig.clips.raiseHand),
+    };
+    Object.values(actions).forEach((action) => {
+      action.setLoop(THREE.LoopRepeat, Infinity);
+    });
+    actions.idleRest.play();
+    mixer.update(idlePhase % 4.0);
+
+    mixerBundleRef.current = { mixer, actions };
+    animStateRef.current.activeClip = "idleRest";
+
+    return () => {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(clonedScene);
+      if (mixerBundleRef.current?.mixer === mixer) {
+        mixerBundleRef.current = null;
+      }
+    };
+  }, [rig, clonedScene, idlePhase]);
+
   const crossFadeTo = (nextClip: ClipName) => {
+    const bundle = mixerBundleRef.current;
+    if (!bundle) return;
     const st = animStateRef.current;
     if (st.activeClip === nextClip) return;
-    const prevAction = rig.actions[st.activeClip];
-    const nextAction = rig.actions[nextClip];
+    const prevAction = bundle.actions[st.activeClip];
+    const nextAction = bundle.actions[nextClip];
+    if (!nextAction) return;
     nextAction.reset();
     nextAction.enabled = true;
     nextAction.setEffectiveWeight(1);
     nextAction.play();
-    prevAction.crossFadeTo(nextAction, reducedMotion ? 0.05 : 0.3, false);
+    if (prevAction && prevAction !== nextAction) {
+      prevAction.crossFadeTo(nextAction, reducedMotion ? 0.05 : 0.3, false);
+    }
     st.activeClip = nextClip;
   };
-
-  useEffect(() => {
-    animStateRef.current.activeClip = "idleRest";
-  }, [rig]);
 
   useEffect(() => {
     if (isHandRaised) {
@@ -1317,7 +1370,7 @@ export function useAvatarAnimation({
       crossFadeTo("idleRest");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHandRaised, isSpeaking, reducedMotion, rig]);
+  }, [isHandRaised, isSpeaking, reducedMotion, participantId, rig]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -1325,10 +1378,13 @@ export function useAvatarAnimation({
     const st = animStateRef.current;
 
     // 1. Advance upper-body AnimationMixer (never touches Hips or leg bones)
-    if (reducedMotion) {
-      rig.mixer.update(dt * 0.15);
-    } else {
-      rig.mixer.update(dt * idleSpeed);
+    const bundle = mixerBundleRef.current;
+    if (bundle) {
+      if (reducedMotion) {
+        bundle.mixer.update(dt * 0.15);
+      } else {
+        bundle.mixer.update(dt * idleSpeed);
+      }
     }
 
     // Periodically swap conversational gesture clips every 2–5 s while speaking

@@ -342,7 +342,11 @@ export function DiscussionTable3D({
         />
       </Canvas>
 
-      <ParticipantTagOverlay tags={tags} tagElementsRef={tagElementsRef} />
+      <ParticipantTagOverlay
+        tags={tags}
+        tagElementsRef={tagElementsRef}
+        immersive={immersive}
+      />
 
       {seatDebugEnabled && (
         <SeatDebugPanel
@@ -355,14 +359,14 @@ export function DiscussionTable3D({
         />
       )}
 
-      {/* Small flat non-blocking indicator while GLB characters stream in */}
+      {/* Small non-blocking indicator while GLB characters stream in */}
       {modelsLoading && (
         <div
           role="status"
           aria-live="polite"
           className={
             immersive
-              ? "pointer-events-none absolute bottom-[72px] left-3 z-20 inline-flex items-center gap-1.5 rounded-[6px] border border-slate-700 bg-[#0F172A] px-2.5 py-1 text-[11px] font-medium text-slate-200"
+              ? "hud-chip pointer-events-none absolute bottom-[72px] left-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium"
               : "pointer-events-none absolute right-2.5 top-2.5 z-20 inline-flex items-center gap-1.5 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700"
           }
         >

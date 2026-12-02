@@ -79,6 +79,62 @@ it("keeps model and look assignment fixed per participant regardless of particip
   assert.equal(human1.url, human2.url);
 });
 
+it("validates GLB header, required humanoid bones, extensions and facial morph targets for all 8 models", () => {
+  const publicDir = path.resolve(process.cwd(), "public");
+  const requiredBones = [
+    "Hips",
+    "Spine",
+    "Spine1",
+    "Spine2",
+    "Neck",
+    "Head",
+    "LeftUpLeg",
+    "LeftLeg",
+    "LeftFoot",
+    "RightUpLeg",
+    "RightLeg",
+    "RightFoot",
+    "LeftArm",
+    "LeftForeArm",
+    "LeftHand",
+    "RightArm",
+    "RightForeArm",
+    "RightHand",
+  ];
+  for (const model of AVATAR_MODELS) {
+    const buf = fs.readFileSync(path.join(publicDir, model.url));
+    assert.equal(buf.toString("ascii", 0, 4), "glTF", `${model.id} magic`);
+    assert.equal(buf.readUInt32LE(4), 2, `${model.id} glTF v2`);
+    assert.equal(buf.readUInt32LE(8), buf.length, `${model.id} truncated GLB`);
+    const jsonLen = buf.readUInt32LE(12);
+    const gltf = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen)) as {
+      nodes: Array<{ name?: string }>;
+      skins?: Array<{ joints: number[] }>;
+      meshes?: Array<{ name?: string; extras?: { targetNames?: string[] } }>;
+      extensionsRequired?: string[];
+    };
+    const jointNames = new Set<string>();
+    for (const skin of gltf.skins ?? []) {
+      for (const j of skin.joints) {
+        const name = gltf.nodes[j]?.name;
+        if (name) jointNames.add(name);
+      }
+    }
+    for (const bone of requiredBones) {
+      assert.ok(jointNames.has(bone), `${model.id} missing bone ${bone}`);
+    }
+    const body = gltf.meshes?.find((m) => m.name === "H_DDS_HighRes");
+    assert.ok(
+      (body?.extras?.targetNames?.length ?? 0) >= 60,
+      `${model.id} missing facial morph targets`
+    );
+    assert.ok(
+      !(gltf.extensionsRequired ?? []).includes("KHR_draco_mesh_compression"),
+      `${model.id} requires Draco decoder`
+    );
+  }
+});
+
 let passed = 0;
 let failed = 0;
 

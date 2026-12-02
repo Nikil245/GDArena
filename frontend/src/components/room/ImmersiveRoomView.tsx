@@ -80,6 +80,7 @@ import {
   type TableViewMode,
 } from "@/lib/storage";
 import type { RoomSnapshot } from "@/lib/types";
+import "@/styles/immersive-hud.css";
 import { ImmersiveDrawer } from "./ImmersiveDrawer";
 import { SubtitleBar } from "./SubtitleBar";
 
@@ -450,14 +451,14 @@ export function ImmersiveRoomView({
     [snapshot.participants]
   );
 
-  // Safe tag insets so projected 3D name tags never collide with HUD bars
+  // Safe tag insets so projected 3D name tags never collide with floating HUD cards
   const safeInsets = useMemo<TagSafeInsets>(() => {
     if (isShortViewport) {
-      return { top: 122, bottom: 108, left: 36, right: 36 };
+      return { top: 118, bottom: 108, left: 32, right: 32 };
     }
     return isCompact
-      ? { top: 185, bottom: 168, left: 28, right: 28 }
-      : { top: 190, bottom: 175, left: 56, right: 56 };
+      ? { top: 176, bottom: 162, left: 24, right: 24 }
+      : { top: 174, bottom: 166, left: 48, right: 48 };
   }, [isCompact, isShortViewport]);
 
   const handleExitToDashboard = useCallback(() => {
@@ -471,7 +472,7 @@ export function ImmersiveRoomView({
 
   const connectionDotClass =
     state.status === "connected"
-      ? "bg-emerald-500"
+      ? "bg-[var(--hud-success)]"
       : state.status === "reconnecting"
       ? "bg-amber-400"
       : "bg-red-500";
@@ -515,7 +516,8 @@ export function ImmersiveRoomView({
   return (
     <div
       ref={containerRef}
-      className="relative h-[100dvh] w-full overflow-hidden bg-[#3B3026] text-white"
+      data-hud-solid={graphicsQuality === "low" ? "true" : undefined}
+      className="immersive-hud-root relative h-[100dvh] w-full overflow-hidden bg-[#3B3026] text-[var(--hud-text)]"
     >
       {/* Full-viewport 3D (kept mounted & paused across 3D <-> 2D toggles) + 2D view */}
       <div className="absolute inset-0 z-0">
@@ -567,25 +569,26 @@ export function ImmersiveRoomView({
         )}
       </div>
 
-      {/* Slim flat top bar floating over the scene */}
+      {/* Transparent floating top HUD: brand left, action pills right, topic + chips top-left, timers top-right */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-30">
+        {/* Top bar: fully transparent background, only floating pills capture pointer events */}
         <div
-          className={`pointer-events-auto flex items-center justify-between gap-2 border-b border-slate-700/80 bg-[#0F172A]/[0.92] px-3 sm:px-4 ${
-            isShortViewport ? "h-10" : "h-12"
+          className={`flex items-center justify-between gap-2 px-3 sm:px-5 ${
+            isShortViewport ? "pt-2" : "pt-3"
           }`}
         >
           <Link
             href="/"
             title="GDArena home"
-            className="flex shrink-0 items-center gap-2 rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+            className="hud-pill hud-pill-interactive hud-focus pointer-events-auto inline-flex h-8 shrink-0 items-center gap-2 px-2.5"
           >
-            <BrandMark onDark className="h-7 w-7 shrink-0" />
-            <span className="hidden text-sm font-semibold tracking-tight text-white sm:inline">
+            <BrandMark onDark className="h-5 w-5 shrink-0" />
+            <span className="hidden text-sm font-semibold tracking-tight text-[var(--hud-text)] sm:inline">
               GDArena
             </span>
           </Link>
 
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <div className="pointer-events-none flex min-w-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={copyCode}
@@ -595,38 +598,50 @@ export function ImmersiveRoomView({
                   ? `Room code ${roomCode} copied`
                   : `Copy room code ${roomCode}`
               }
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-700 bg-slate-900 px-2 text-xs font-semibold tracking-wider text-slate-100 transition-colors duration-150 hover:border-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+              className="hud-pill hud-pill-interactive hud-focus pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-xs font-semibold tracking-wider text-[var(--hud-text)]"
             >
               {copiedCode ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" strokeWidth={2} />
+                <Check
+                  className="h-3.5 w-3.5 text-[var(--hud-success)]"
+                  strokeWidth={2}
+                />
               ) : (
-                <Copy className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />
+                <Copy
+                  className="h-3.5 w-3.5 text-[var(--hud-text-muted)]"
+                  strokeWidth={1.75}
+                />
               )}
               <span>{roomCode}</span>
             </button>
 
             {you && (
               <span
-                className="hidden h-8 max-w-[175px] shrink-0 items-center truncate rounded-[6px] border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-200 md:inline-flex"
-                title={`${you.name} · ${getRoleLabel(you.role, you.can_moderate)}`}
+                className="hud-pill pointer-events-auto hidden h-8 max-w-[190px] shrink-0 items-center truncate px-2.5 text-xs font-medium text-[var(--hud-text)] md:inline-flex"
+                title={`${you.name} – ${getRoleLabel(you.role, you.can_moderate)}`}
               >
-                {you.name} · {getRoleLabel(you.role, you.can_moderate)}
+                {you.name} – {getRoleLabel(you.role, you.can_moderate)}
               </span>
             )}
 
             <span
               role="status"
               title={`Connection: ${connectionLabel}`}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-slate-700 bg-slate-900 px-2 text-xs font-medium text-slate-200"
+              className="hud-pill pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium text-[var(--hud-text)]"
             >
               <span
                 aria-hidden="true"
                 className={`h-2 w-2 rounded-full ${connectionDotClass}`}
               />
               {state.status === "connected" ? (
-                <Wifi className="h-3.5 w-3.5 text-emerald-400 md:hidden" strokeWidth={2} />
+                <Wifi
+                  className="h-3.5 w-3.5 text-[var(--hud-success)] md:hidden"
+                  strokeWidth={2}
+                />
               ) : (
-                <WifiOff className="h-3.5 w-3.5 text-amber-400 md:hidden" strokeWidth={2} />
+                <WifiOff
+                  className="h-3.5 w-3.5 text-amber-400 md:hidden"
+                  strokeWidth={2}
+                />
               )}
               <span className="hidden md:inline">{connectionLabel}</span>
             </span>
@@ -637,16 +652,19 @@ export function ImmersiveRoomView({
               aria-pressed={aiSpeech.muted}
               aria-label={aiSpeech.muted ? "Unmute AI voices" : "Mute AI voices"}
               title={aiSpeech.muted ? "Unmute AI voices" : "Mute AI voices"}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-2 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+              className={`hud-pill hud-pill-interactive hud-focus pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium ${
                 aiSpeech.muted
-                  ? "border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500"
-                  : "border-slate-700 bg-slate-900 text-slate-100 hover:border-slate-500"
+                  ? "text-[var(--hud-text-muted)]"
+                  : "text-[var(--hud-text)]"
               }`}
             >
               {aiSpeech.muted ? (
                 <VolumeX className="h-3.5 w-3.5" strokeWidth={1.75} />
               ) : (
-                <Volume2 className="h-3.5 w-3.5 text-blue-400" strokeWidth={1.75} />
+                <Volume2
+                  className="h-3.5 w-3.5 text-[#93C5FD]"
+                  strokeWidth={1.75}
+                />
               )}
               <span className="hidden lg:inline">
                 {aiSpeech.muted ? "Muted" : "AI Voice"}
@@ -664,7 +682,7 @@ export function ImmersiveRoomView({
                 title={
                   isFullscreen ? "Exit fullscreen (Esc)" : "Fullscreen (F)"
                 }
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-slate-700 bg-slate-900 text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                className="hud-pill hud-pill-interactive hud-focus pointer-events-auto inline-flex h-8 w-8 shrink-0 items-center justify-center text-[var(--hud-text)]"
               >
                 {isFullscreen ? (
                   <Minimize2 className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -678,7 +696,7 @@ export function ImmersiveRoomView({
               href="/create"
               title="Leave room"
               aria-label="Leave room"
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-red-900/80 bg-[#2A1215] px-2 text-xs font-medium text-red-200 transition-colors duration-150 hover:border-red-700 hover:bg-[#451A1E] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+              className="hud-pill-danger hud-focus pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium"
             >
               <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span className="hidden sm:inline">Leave</span>
@@ -686,116 +704,109 @@ export function ImmersiveRoomView({
           </div>
         </div>
 
-        {/* Top-centre compact topic card + TURN LIMIT and TIME LEFT timers */}
+        {/* Floating top-left Topic + Chips & top-right Timers (open center stays pointer-events-none) */}
         <div
-          className={`mx-auto max-w-4xl px-2.5 sm:px-4 ${
-            isShortViewport ? "mt-1.5" : "mt-2.5"
+          className={`grid grid-cols-1 gap-2 px-3 sm:grid-cols-[minmax(0,560px)_auto] sm:items-start sm:justify-between sm:gap-x-4 sm:gap-y-2 sm:px-5 ${
+            isShortViewport ? "mt-2" : "mt-3"
           }`}
         >
+          {/* Top-left: Topic card (max 560px desktop, 1-line collapsible on mobile) */}
           <div
-            className={`pointer-events-auto rounded-[8px] border border-slate-700/80 bg-[#0F172A]/[0.92] ${
-              isShortViewport ? "px-3 py-1.5" : "px-3 py-2.5 sm:px-4 sm:py-3"
+            className={`hud-surface-strong pointer-events-auto rounded-[var(--hud-radius-card)] ${
+              isShortViewport ? "px-3 py-2" : "px-3.5 py-2.5 sm:px-4 sm:py-3"
             }`}
           >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-              <div className="min-w-0 flex-1">
-                <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                  <span className="inline-flex items-center gap-1">
-                    <MessageSquare className="h-3 w-3" strokeWidth={1.75} />
-                    Discussion Topic
-                  </span>
-                  <span className="rounded-[4px] border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-slate-200">
-                    {snapshot.room.topic_source === "bank"
-                      ? formatCategory(snapshot.room.topic_category)
-                      : "Custom Topic"}
-                  </span>
-                </div>
+            <div className="mb-1 flex flex-wrap items-center gap-2">
+              <span className="hud-label inline-flex items-center gap-1">
+                <MessageSquare className="h-3 w-3" strokeWidth={1.75} />
+                Discussion Topic
+              </span>
+              <span className="rounded-[6px] border border-[var(--hud-accent-border)] bg-[var(--hud-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[#DBEAFE]">
+                {snapshot.room.topic_source === "bank"
+                  ? formatCategory(snapshot.room.topic_category)
+                  : "Custom Topic"}
+              </span>
+            </div>
 
-                {/* Desktop: full topic; Mobile: 1-line collapsible button */}
-                <h1 className="hidden break-words text-base font-semibold leading-snug text-white sm:block lg:text-lg">
-                  {snapshot.room.topic}
-                </h1>
-                <button
-                  type="button"
-                  onClick={() => setTopicExpanded((v) => !v)}
-                  aria-expanded={topicExpanded}
-                  className="flex w-full items-start justify-between gap-2 text-left text-sm font-semibold leading-snug text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] sm:hidden"
-                >
-                  <span className={topicExpanded ? "break-words" : "line-clamp-1"}>
-                    {snapshot.room.topic}
-                  </span>
-                  {topicExpanded ? (
-                    <ChevronUp className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                  ) : (
-                    <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                  )}
-                </button>
-              </div>
+            {/* Desktop: full topic; Mobile: 1-line tap-to-expand */}
+            <h1 className="hidden break-words text-[15px] font-semibold leading-snug text-[var(--hud-text)] sm:block lg:text-[17px]">
+              {snapshot.room.topic}
+            </h1>
+            <button
+              type="button"
+              onClick={() => setTopicExpanded((v) => !v)}
+              aria-expanded={topicExpanded}
+              className="hud-focus flex w-full items-start justify-between gap-2 rounded-[6px] text-left text-sm font-semibold leading-snug text-[var(--hud-text)] sm:hidden"
+            >
+              <span className={topicExpanded ? "break-words" : "line-clamp-1"}>
+                {snapshot.room.topic}
+              </span>
+              {topicExpanded ? (
+                <ChevronUp className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hud-text-muted)]" />
+              ) : (
+                <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hud-text-muted)]" />
+              )}
+            </button>
+          </div>
 
-              {/* Timers with explicit text labels (accessible, flat red tint under 10s for turn limit) */}
-              <div className="flex shrink-0 items-stretch gap-2">
-                {showTurnLimit && (
-                  <div
-                    className={`flex min-w-[96px] flex-1 flex-col justify-center rounded-[6px] border px-2.5 py-1.5 sm:min-w-[112px] sm:flex-none ${
-                      isLowTurn
-                        ? "border-[#DC2626] bg-[#7F1D1D] text-white"
-                        : "border-slate-700 bg-slate-900 text-white"
-                    }`}
-                  >
-                    <span
-                      className={`flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider ${
-                        isLowTurn ? "text-red-100" : "text-slate-400"
-                      }`}
-                    >
-                      <Timer className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                      <span>Turn Limit</span>
-                    </span>
-                    <span className="mt-0.5 text-lg font-semibold leading-none tabular-nums sm:text-xl">
-                      {turnLimitDisplay}
-                    </span>
-                  </div>
-                )}
-
-                <div
-                  className={`flex min-w-[96px] flex-1 flex-col justify-center rounded-[6px] border px-2.5 py-1.5 sm:min-w-[116px] sm:flex-none ${
-                    isLowTime
-                      ? "border-[#DC2626] bg-[#7F1D1D] text-white"
-                      : "border-slate-700 bg-slate-900 text-white"
+          {/* Top-right (row 2 on mobile so always visible): Separate translucent Timers card */}
+          <div className="hud-surface-strong pointer-events-auto flex w-full shrink-0 items-stretch gap-1.5 rounded-[var(--hud-radius-card)] p-1.5 sm:w-auto sm:justify-self-end">
+            {showTurnLimit && (
+              <div className="hud-tile flex min-w-[96px] flex-1 flex-col justify-center px-3 py-1.5 sm:min-w-[106px] sm:flex-none">
+                <span className="hud-label flex items-center gap-1">
+                  <Timer className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <span>Turn Limit</span>
+                </span>
+                <span
+                  className={`mt-1 text-[20px] font-semibold leading-none tabular-nums sm:text-[22px] ${
+                    isLowTurn
+                      ? "text-[var(--hud-danger-warning)]"
+                      : "text-[var(--hud-text)]"
                   }`}
                 >
-                  <span
-                    className={`flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider ${
-                      isLowTime ? "text-red-100" : "text-slate-400"
-                    }`}
-                  >
-                    <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                    <span>{isLobby ? "Length" : "Time Left"}</span>
-                  </span>
-                  <span className="mt-0.5 text-lg font-semibold leading-none tabular-nums sm:text-xl">
-                    {formatSeconds(snapshot.timer.remaining_seconds)}
-                  </span>
-                </div>
+                  {turnLimitDisplay}
+                </span>
               </div>
+            )}
+
+            <div className="hud-tile flex min-w-[96px] flex-1 flex-col justify-center px-3 py-1.5 sm:min-w-[106px] sm:flex-none">
+              <span className="hud-label flex items-center gap-1">
+                <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                <span>{isLobby ? "Length" : "Time Left"}</span>
+              </span>
+              <span
+                className={`mt-1 text-[20px] font-semibold leading-none tabular-nums sm:text-[22px] ${
+                  isLowTime
+                    ? "text-[var(--hud-danger-warning)]"
+                    : "text-[var(--hud-text)]"
+                }`}
+              >
+                {formatSeconds(snapshot.timer.remaining_seconds)}
+              </span>
             </div>
           </div>
 
-          {/* Utility row: Queue chip, 3D/2D toggle, Reset view, Drawers */}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+          {/* Below Topic card (left column on desktop, row 3 on mobile): Control chips + notices */}
+          <div className="pointer-events-none min-w-0 sm:col-start-1">
+            {/* Compact control chips row below the topic card */}
+            <div className="flex flex-wrap items-center gap-1.5">
               {snapshot.queue.length > 0 && (
-                <span className="inline-flex max-w-[230px] items-center gap-1 rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] px-2.5 py-1 text-[11px] font-medium text-slate-200 sm:max-w-xs">
-                  <Hand className="h-3 w-3 shrink-0 text-amber-400" strokeWidth={2} />
+                <span className="hud-chip pointer-events-auto inline-flex h-8 max-w-[230px] items-center gap-1.5 px-2.5 text-xs font-medium text-[var(--hud-text)] sm:max-w-[260px]">
+                  <Hand
+                    className="h-3.5 w-3.5 shrink-0 text-amber-300"
+                    strokeWidth={2}
+                  />
                   <span className="truncate">
                     Queue: {snapshot.queue.map((q) => q.name).join(", ")}
                   </span>
                 </span>
               )}
 
-              {/* 3D / 2D Toggle */}
+              {/* 3D / 2D segmented toggle */}
               <div
                 role="group"
                 aria-label="Room rendering mode"
-                className="inline-flex rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] p-0.5"
+                className="hud-chip pointer-events-auto inline-flex h-8 items-center p-0.5"
               >
                 <button
                   type="button"
@@ -807,13 +818,13 @@ export function ImmersiveRoomView({
                       ? "3D discussion room"
                       : "3D view unavailable on this device"
                   }
-                  className={`inline-flex h-7 items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+                  className={`hud-focus inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium ${
                     showing3D
-                      ? "bg-[#1E40AF] font-semibold text-white"
-                      : "text-slate-300 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                      ? "hud-chip-active font-semibold"
+                      : "text-[var(--hud-text-muted)] hover:text-[var(--hud-text)] disabled:cursor-not-allowed disabled:opacity-40"
                   }`}
                 >
-                  <Box className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <Box className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                   <span>3D</span>
                 </button>
                 <button
@@ -821,13 +832,16 @@ export function ImmersiveRoomView({
                   onClick={() => handleSelectTableView("2d")}
                   aria-pressed={mounted && !showing3D}
                   title="2D table view (low-end devices)"
-                  className={`inline-flex h-7 items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+                  className={`hud-focus inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium ${
                     mounted && !showing3D
-                      ? "bg-[#1E40AF] font-semibold text-white"
-                      : "text-slate-300 hover:text-white"
+                      ? "hud-chip-active font-semibold"
+                      : "text-[var(--hud-text-muted)] hover:text-[var(--hud-text)]"
                   }`}
                 >
-                  <LayoutGrid className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <LayoutGrid
+                    className="h-3.5 w-3.5 shrink-0"
+                    strokeWidth={1.75}
+                  />
                   <span>2D</span>
                 </button>
               </div>
@@ -838,9 +852,12 @@ export function ImmersiveRoomView({
                     type="button"
                     onClick={() => setResetCameraSignal((n) => n + 1)}
                     title="Reset camera to full table framing"
-                    className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] px-2.5 text-[11px] font-medium text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                    className="hud-chip hud-chip-interactive hud-focus pointer-events-auto inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium text-[var(--hud-text)]"
                   >
-                    <RotateCcw className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    <RotateCcw
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--hud-text-muted)]"
+                      strokeWidth={1.75}
+                    />
                     <span className="hidden min-[360px]:inline">Reset view</span>
                   </button>
 
@@ -853,9 +870,12 @@ export function ImmersiveRoomView({
                         ? "Focus camera on active speaker"
                         : "No active speaker to focus"
                     }
-                    className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] px-2.5 text-[11px] font-medium text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                    className="hud-chip hud-chip-interactive hud-focus pointer-events-auto inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium text-[var(--hud-text)] disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <Crosshair className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    <Crosshair
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--hud-text-muted)]"
+                      strokeWidth={1.75}
+                    />
                     <span className="hidden sm:inline">Focus speaker</span>
                   </button>
 
@@ -865,26 +885,26 @@ export function ImmersiveRoomView({
                     aria-pressed={graphicsQuality === "high"}
                     title={
                       graphicsQuality === "high"
-                        ? "Graphics quality: High (shadows on). Click to switch to Low."
-                        : "Graphics quality: Low (shadows off, lower DPR). Click to switch to High."
+                        ? "Graphics quality: High (shadows & blur on). Click to switch to Low."
+                        : "Graphics quality: Low (shadows & blur off, solid HUD). Click to switch to High."
                     }
-                    className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] px-2.5 text-[11px] font-medium text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                    className="hud-chip hud-chip-interactive hud-focus pointer-events-auto inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium text-[var(--hud-text)]"
                   >
                     <SlidersHorizontal
-                      className="h-3 w-3 shrink-0 text-slate-400"
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--hud-text-muted)]"
                       strokeWidth={1.75}
                     />
-                    <span className="hidden md:inline">Quality:</span>
-                    <span className="font-semibold text-white">
+                    <span className="hidden md:inline text-[var(--hud-text-muted)]">
+                      Quality:
+                    </span>
+                    <span className="font-semibold text-[var(--hud-text)]">
                       {graphicsQuality === "high" ? "High" : "Low"}
                     </span>
                   </button>
                 </>
               )}
-            </div>
 
-            {/* Drawer toggle buttons */}
-            <div className="pointer-events-auto flex items-center gap-1.5">
+              {/* Drawer chips */}
               <button
                 type="button"
                 onClick={() =>
@@ -894,16 +914,19 @@ export function ImmersiveRoomView({
                 }
                 aria-expanded={activeDrawer === "transcript"}
                 title="Open live transcript drawer"
-                className={`inline-flex h-8 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+                className={`hud-focus pointer-events-auto inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium ${
                   activeDrawer === "transcript"
-                    ? "border-[#3B82F6] bg-[#1E40AF] text-white"
-                    : "border-slate-700 bg-[#0F172A]/[0.92] text-slate-200 hover:border-slate-500 hover:text-white"
+                    ? "hud-chip-active"
+                    : "hud-chip hud-chip-interactive"
                 }`}
               >
-                <MessageSquareText className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                <MessageSquareText
+                  className="h-3.5 w-3.5 shrink-0"
+                  strokeWidth={1.75}
+                />
                 <span className="hidden min-[360px]:inline">Transcript</span>
                 {snapshot.transcript.length > 0 && (
-                  <span className="rounded bg-slate-800 px-1 py-0 text-[10px] font-semibold tabular-nums text-slate-200">
+                  <span className="rounded-[5px] bg-white/15 px-1.5 py-0 text-[11px] font-semibold tabular-nums text-[var(--hud-text)]">
                     {snapshot.transcript.length}
                   </span>
                 )}
@@ -918,13 +941,16 @@ export function ImmersiveRoomView({
                 }
                 aria-expanded={activeDrawer === "leaderboard"}
                 title="Open live leaderboard drawer"
-                className={`inline-flex h-8 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+                className={`hud-focus pointer-events-auto inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium ${
                   activeDrawer === "leaderboard"
-                    ? "border-[#3B82F6] bg-[#1E40AF] text-white"
-                    : "border-slate-700 bg-[#0F172A]/[0.92] text-slate-200 hover:border-slate-500 hover:text-white"
+                    ? "hud-chip-active"
+                    : "hud-chip hud-chip-interactive"
                 }`}
               >
-                <BarChart3 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                <BarChart3
+                  className="h-3.5 w-3.5 shrink-0"
+                  strokeWidth={1.75}
+                />
                 <span className="hidden min-[360px]:inline">Leaderboard</span>
               </button>
 
@@ -938,10 +964,10 @@ export function ImmersiveRoomView({
                   }
                   aria-expanded={activeDrawer === "moderator"}
                   title="Open moderator controls & score adjustments"
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+                  className={`hud-focus pointer-events-auto inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium ${
                     activeDrawer === "moderator"
-                      ? "border-[#3B82F6] bg-[#1E40AF] text-white"
-                      : "border-slate-700 bg-[#0F172A]/[0.92] text-slate-200 hover:border-slate-500 hover:text-white"
+                      ? "hud-chip-active"
+                      : "hud-chip hud-chip-interactive"
                   }`}
                 >
                   <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -949,113 +975,120 @@ export function ImmersiveRoomView({
                 </button>
               )}
             </div>
-          </div>
 
-          {/* Floating compact notices (reconnecting, usage limits, autoplay, errors, rotate hint) */}
-          <div className="pointer-events-auto mt-2 space-y-1.5">
-            {state.status === "reconnecting" && (
-              <div
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-amber-500/70 bg-[#0F172A]/[0.94] px-3 py-1.5 text-xs text-amber-100"
-              >
-                <span className="flex items-center gap-1.5">
-                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  Connection interrupted. Reconnecting…
-                </span>
-                <button
-                  type="button"
-                  onClick={actions.reconnectNow}
-                  className="inline-flex h-7 items-center gap-1 rounded border border-slate-600 bg-slate-800 px-2 text-[11px] font-medium text-white hover:bg-slate-700"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  Retry
-                </button>
-              </div>
-            )}
+            {/* Compact floating notices (reconnecting, usage limits, autoplay, errors, rotate hint) */}
+            {(state.status === "reconnecting" ||
+              state.serviceStatus.llmState === "exhausted" ||
+              state.serviceStatus.showBackNotice ||
+              (aiSpeech.autoplayBlocked && !aiSpeech.muted) ||
+              Boolean(state.lastError || aiSpeech.voiceNotice || voiceError) ||
+              (isPortraitMobile && !rotateHintDismissed)) && (
+              <div className="pointer-events-auto mt-2 space-y-1.5">
+                {state.status === "reconnecting" && (
+                  <div
+                    role="status"
+                    className="hud-surface-strong flex flex-wrap items-center justify-between gap-2 rounded-[var(--hud-radius-pill)] border-amber-400/50 px-3 py-1.5 text-xs text-amber-100"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                      Connection interrupted. Reconnecting…
+                    </span>
+                    <button
+                      type="button"
+                      onClick={actions.reconnectNow}
+                      className="hud-btn-secondary hud-focus inline-flex h-7 items-center gap-1 px-2 text-[11px] font-medium"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Retry
+                    </button>
+                  </div>
+                )}
 
-            <RoomServiceStatusBanner
-              serviceStatus={state.serviceStatus}
-              canModerate={canModerate}
-              disabled={isDisconnected}
-              onContinueWithoutAi={actions.continueWithoutAi}
-              onEndSession={actions.endGd}
-              onDismissBackNotice={actions.dismissBackNotice}
-            />
+                <RoomServiceStatusBanner
+                  serviceStatus={state.serviceStatus}
+                  canModerate={canModerate}
+                  disabled={isDisconnected}
+                  onContinueWithoutAi={actions.continueWithoutAi}
+                  onEndSession={actions.endGd}
+                  onDismissBackNotice={actions.dismissBackNotice}
+                />
 
-            {aiSpeech.autoplayBlocked && !aiSpeech.muted && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#3B82F6] bg-[#0F172A]/[0.94] px-3 py-1.5 text-xs text-slate-100">
-                <span className="flex items-center gap-1.5">
-                  <Volume2 className="h-3.5 w-3.5 shrink-0 text-blue-400" />
-                  Browser blocked automatic AI audio playback.
-                </span>
-                <button
-                  type="button"
-                  onClick={aiSpeech.enableAudio}
-                  className="rounded-[5px] border border-[#3B82F6] bg-[#1E40AF] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1E3A8A]"
-                >
-                  Enable AI voices
-                </button>
-              </div>
-            )}
+                {aiSpeech.autoplayBlocked && !aiSpeech.muted && (
+                  <div className="hud-surface-strong flex flex-wrap items-center justify-between gap-2 rounded-[var(--hud-radius-pill)] px-3 py-1.5 text-xs text-[var(--hud-text)]">
+                    <span className="flex items-center gap-1.5">
+                      <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#93C5FD]" />
+                      Browser blocked automatic AI audio playback.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={aiSpeech.enableAudio}
+                      className="hud-btn-primary hud-focus px-2.5 py-1 text-[11px] font-semibold"
+                    >
+                      Enable AI voices
+                    </button>
+                  </div>
+                )}
 
-            {(state.lastError || aiSpeech.voiceNotice || voiceError) && (
-              <div
-                role={voiceRateLimited ? "status" : "alert"}
-                className={`flex items-center justify-between gap-2 rounded-[6px] border px-3 py-1.5 text-xs ${
-                  voiceRateLimited && !state.lastError && !aiSpeech.voiceNotice
-                    ? "border-amber-500 bg-amber-950 text-amber-100"
-                    : "border-red-700 bg-[#451A1E] text-red-100"
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {voiceRateLimited && !state.lastError ? (
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-                  ) : (
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-300" />
-                  )}
-                  <span className="truncate">
-                    {state.lastError?.message ??
-                      aiSpeech.voiceNotice ??
-                      voiceError}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (state.lastError) actions.clearError();
-                    if (aiSpeech.voiceNotice) aiSpeech.clearVoiceNotice();
-                    if (voiceError) clearVoiceError();
-                  }}
-                  aria-label="Dismiss notice"
-                  className="rounded p-1 hover:bg-white/10"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
+                {(state.lastError || aiSpeech.voiceNotice || voiceError) && (
+                  <div
+                    role={voiceRateLimited ? "status" : "alert"}
+                    className={`hud-surface-strong flex items-center justify-between gap-2 rounded-[var(--hud-radius-pill)] px-3 py-1.5 text-xs ${
+                      voiceRateLimited && !state.lastError && !aiSpeech.voiceNotice
+                        ? "border-amber-400/60 text-amber-100"
+                        : "border-[var(--hud-danger-border)] bg-[var(--hud-danger-bg)] text-[var(--hud-danger-text)]"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {voiceRateLimited && !state.lastError ? (
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                      ) : (
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#FCA5A5]" />
+                      )}
+                      <span className="truncate">
+                        {state.lastError?.message ??
+                          aiSpeech.voiceNotice ??
+                          voiceError}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (state.lastError) actions.clearError();
+                        if (aiSpeech.voiceNotice) aiSpeech.clearVoiceNotice();
+                        if (voiceError) clearVoiceError();
+                      }}
+                      aria-label="Dismiss notice"
+                      className="hud-focus rounded p-1 hover:bg-white/10"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
 
-            {isPortraitMobile && !rotateHintDismissed && (
-              <div className="flex items-center justify-between gap-2 rounded-[6px] border border-slate-700 bg-[#0F172A]/[0.92] px-3 py-1.5 text-xs text-slate-200">
-                <span className="flex items-center gap-1.5">
-                  <Smartphone className="h-3.5 w-3.5 shrink-0 text-blue-400" />
-                  Rotate your phone for a better view
-                </span>
-                <button
-                  type="button"
-                  onClick={dismissRotateHint}
-                  aria-label="Dismiss rotate hint"
-                  className="rounded p-1 text-slate-400 hover:text-white"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
+                {isPortraitMobile && !rotateHintDismissed && (
+                  <div className="hud-surface-strong flex items-center justify-between gap-2 rounded-[var(--hud-radius-pill)] px-3 py-1.5 text-xs text-[var(--hud-text)]">
+                    <span className="flex items-center gap-1.5">
+                      <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#93C5FD]" />
+                      Rotate your phone for a better view
+                    </span>
+                    <button
+                      type="button"
+                      onClick={dismissRotateHint}
+                      aria-label="Dismiss rotate hint"
+                      className="hud-focus rounded p-1 text-[var(--hud-text-muted)] hover:text-[var(--hud-text)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
         </div>
       </header>
 
-      {/* Bottom HUD stack: Subtitle bar, optional text composer, and flat control bar */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2 px-2.5 pb-2.5 sm:px-4 sm:pb-4">
+      {/* Bottom HUD stack: Subtitle bar, optional text composer, and translucent control bar */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2 px-3 pb-3 sm:px-5 sm:pb-4">
         {/* Live subtitle bar (running state) */}
         {isRunning && (
           <SubtitleBar
@@ -1074,7 +1107,7 @@ export function ImmersiveRoomView({
         {isRunning && you && you.role === "player" && textMode && (
           <form
             onSubmit={handleTextFormSubmit}
-            className="pointer-events-auto flex w-full max-w-2xl items-end gap-2 rounded-[8px] border border-slate-700 bg-[#0F172A]/[0.95] p-2.5"
+            className="hud-surface-strong pointer-events-auto flex w-full max-w-[720px] items-end gap-2 rounded-[var(--hud-radius-card)] p-2.5"
           >
             <label htmlFor="immersive-turn-text" className="sr-only">
               Type your discussion point
@@ -1093,14 +1126,14 @@ export function ImmersiveRoomView({
                   ? "Type your point and press Enter to submit…"
                   : "Raise your hand and wait for the floor to submit."
               }
-              className="min-h-[40px] flex-1 resize-none rounded-[6px] border border-slate-600 bg-slate-900 px-3 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-[#3B82F6] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/30 disabled:cursor-not-allowed disabled:opacity-50"
+              className="hud-focus min-h-[40px] flex-1 resize-none rounded-[8px] border border-[var(--hud-border)] bg-slate-950/60 px-3 py-1.5 text-sm text-[var(--hud-text)] placeholder:text-[var(--hud-text-muted)] disabled:cursor-not-allowed disabled:opacity-50"
             />
             <button
               type="submit"
               disabled={
                 !isMyTurn || isDisconnected || draftText.trim().length === 0
               }
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[6px] border border-[#1E40AF] bg-[#1E40AF] px-3.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] disabled:cursor-not-allowed disabled:opacity-45"
+              className="hud-btn-primary hud-focus inline-flex h-10 shrink-0 items-center gap-1.5 px-3.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Send className="h-3.5 w-3.5" strokeWidth={2} />
               <span>Send</span>
@@ -1110,8 +1143,8 @@ export function ImmersiveRoomView({
 
         {/* Lobby action bar OR Running bottom control bar */}
         {isLobby ? (
-          <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-[10px] border border-slate-700/80 bg-[#0F172A]/[0.92] px-3 py-2">
-            <span className="text-xs font-medium text-slate-300">
+          <div className="hud-surface pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[var(--hud-radius-card)] px-2.5 py-1.5 sm:gap-2">
+            <span className="px-1.5 text-xs font-medium text-[var(--hud-text-muted)]">
               Lobby · {players.length}/{snapshot.room.max_participants} seats
               {snapshot.room.fill_with_ai ? " (AI fills open seats)" : ""}
             </span>
@@ -1120,12 +1153,18 @@ export function ImmersiveRoomView({
               type="button"
               onClick={copyJoinLink}
               title="Copy shareable invite link"
-              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-slate-600 bg-slate-800 px-3 text-xs font-medium text-slate-100 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+              className="hud-btn-secondary hud-focus inline-flex h-9 items-center gap-1.5 px-3 text-xs font-medium"
             >
               {copiedLink ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" strokeWidth={2} />
+                <Check
+                  className="h-3.5 w-3.5 text-[var(--hud-success)]"
+                  strokeWidth={2}
+                />
               ) : (
-                <Copy className="h-3.5 w-3.5 text-slate-300" strokeWidth={1.75} />
+                <Copy
+                  className="h-3.5 w-3.5 text-[var(--hud-text-muted)]"
+                  strokeWidth={1.75}
+                />
               )}
               <span>{copiedLink ? "Link Copied" : "Copy Invite"}</span>
             </button>
@@ -1138,7 +1177,7 @@ export function ImmersiveRoomView({
                   actions.startGd();
                 }}
                 disabled={isDisconnected}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[#2563EB] bg-[#1E40AF] px-4 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] disabled:cursor-not-allowed disabled:opacity-50"
+                className="hud-btn-primary hud-focus inline-flex h-9 items-center gap-1.5 px-4 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Play className="h-3.5 w-3.5" strokeWidth={2} />
                 <span>Start Discussion</span>
@@ -1146,13 +1185,13 @@ export function ImmersiveRoomView({
             ) : !you ? (
               <Link
                 href={`/join?code=${encodeURIComponent(roomCode)}`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[#2563EB] bg-[#1E40AF] px-4 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                className="hud-btn-primary hud-focus inline-flex h-9 items-center gap-1.5 px-4 text-xs font-semibold"
               >
                 <span>Join Room</span>
               </Link>
             ) : (
-              <span className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-slate-700 bg-slate-900 px-3 text-xs text-slate-300">
-                <Clock className="h-3.5 w-3.5 text-slate-400" />
+              <span className="hud-tile inline-flex h-9 items-center gap-1.5 px-3 text-xs text-[var(--hud-text-muted)]">
+                <Clock className="h-3.5 w-3.5" />
                 Waiting for host to start…
               </span>
             )}
@@ -1161,7 +1200,7 @@ export function ImmersiveRoomView({
               type="button"
               onClick={handleExitToDashboard}
               title="Exit full screen and switch to Dashboard view"
-              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-slate-600 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+              className="hud-btn-secondary hud-focus inline-flex h-9 items-center gap-1.5 px-3 text-xs font-medium"
             >
               <LayoutDashboard className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span className="hidden min-[360px]:inline">Dashboard view</span>
@@ -1170,7 +1209,7 @@ export function ImmersiveRoomView({
         ) : (
           <nav
             aria-label="Discussion room controls"
-            className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[10px] border border-slate-700/80 bg-[#0F172A]/[0.92] px-2.5 py-2 sm:gap-2"
+            className="hud-surface pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[var(--hud-radius-card)] p-1.5 sm:gap-2"
           >
             {/* Player controls: Raise Hand / Lower Hand / Yield + Mic + Text toggle */}
             {you && you.role === "player" && (
@@ -1181,9 +1220,12 @@ export function ImmersiveRoomView({
                     onClick={actions.yieldTurn}
                     disabled={isDisconnected || recording || transcribing}
                     title="Yield your speaking turn"
-                    className="inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-slate-600 bg-slate-800 px-3 text-xs font-medium text-slate-100 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="hud-btn-secondary hud-focus inline-flex h-9 items-center gap-1.5 px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <SkipForward className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    <SkipForward
+                      className="h-3.5 w-3.5 shrink-0"
+                      strokeWidth={1.75}
+                    />
                     <span className="hidden min-[360px]:inline">Yield Turn</span>
                   </button>
                 ) : isHandRaised ? (
@@ -1192,9 +1234,9 @@ export function ImmersiveRoomView({
                     onClick={() => actions.lowerHand()}
                     disabled={isDisconnected}
                     title={`Lower hand (currently #${myQueueIndex + 1} in queue)`}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-amber-400 bg-amber-950 px-3 text-xs font-semibold text-amber-100 transition-colors duration-150 hover:bg-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="hud-focus inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-amber-400/70 bg-amber-950/85 px-3 text-xs font-semibold text-amber-100 transition-colors duration-150 hover:bg-amber-900/90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <Hand className="h-4 w-4 shrink-0" strokeWidth={2} />
+                    <Hand className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                     <span className="hidden min-[360px]:inline">
                       Hand #{myQueueIndex + 1}
                     </span>
@@ -1208,9 +1250,9 @@ export function ImmersiveRoomView({
                     }}
                     disabled={isDisconnected}
                     title="Raise your hand to join the speaking queue"
-                    className="inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-[#2563EB] bg-[#1E40AF] px-3.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="hud-btn-primary hud-focus inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <Hand className="h-4 w-4 shrink-0" strokeWidth={2} />
+                    <Hand className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                     <span className="hidden min-[360px]:inline">Raise Hand</span>
                   </button>
                 )}
@@ -1221,7 +1263,7 @@ export function ImmersiveRoomView({
                     type="button"
                     onClick={stopAndSubmitRecording}
                     title="Stop recording and submit your turn"
-                    className="inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-[#DC2626] bg-[#B91C1C] px-3.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[#991B1B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                    className="hud-btn-danger hud-focus inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-semibold text-white"
                   >
                     <Square className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                     <span className="tabular-nums">
@@ -1233,10 +1275,10 @@ export function ImmersiveRoomView({
                     type="button"
                     disabled
                     title="Transcribing your spoken turn"
-                    className="inline-flex h-10 cursor-not-allowed items-center gap-1.5 rounded-[6px] border border-slate-600 bg-slate-800 px-3.5 text-xs font-medium text-slate-300"
+                    className="hud-btn-secondary inline-flex h-9 cursor-not-allowed items-center gap-1.5 px-3 text-xs font-medium opacity-75"
                   >
                     <Loader2
-                      className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none"
+                      className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none"
                       strokeWidth={2}
                     />
                     <span className="hidden min-[360px]:inline">
@@ -1253,13 +1295,13 @@ export function ImmersiveRoomView({
                         ? "Start microphone recording for your turn"
                         : "Microphone unlocks when it is your turn"
                     }
-                    className={`inline-flex h-10 items-center gap-1.5 rounded-[6px] border px-3.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+                    className={`hud-focus inline-flex h-9 items-center gap-1.5 rounded-[8px] px-3 text-xs font-semibold transition-colors duration-150 ${
                       isMyTurn && !isDisconnected && !textMode
-                        ? "border-emerald-500 bg-emerald-700 text-white hover:bg-emerald-800"
-                        : "cursor-not-allowed border-slate-700 bg-slate-900 text-slate-400"
+                        ? "border border-emerald-400/60 bg-emerald-700/90 text-white hover:bg-emerald-800"
+                        : "hud-btn-secondary cursor-not-allowed text-[var(--hud-text-muted)] opacity-60"
                     }`}
                   >
-                    <Mic className="h-4 w-4 shrink-0" strokeWidth={2} />
+                    <Mic className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                     <span className="hidden min-[360px]:inline">
                       {isMyTurn ? "Speak (Mic)" : "Mic"}
                     </span>
@@ -1276,13 +1318,14 @@ export function ImmersiveRoomView({
                       ? "Switch back to microphone input"
                       : "Use text instead of microphone"
                   }
-                  className={`inline-flex h-10 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
-                    textMode
-                      ? "border-[#3B82F6] bg-[#1E40AF] text-white"
-                      : "border-slate-600 bg-slate-800 text-slate-200 hover:border-slate-500 hover:bg-slate-700 hover:text-white"
+                  className={`hud-focus inline-flex h-9 items-center gap-1.5 px-3 text-xs font-medium ${
+                    textMode ? "hud-btn-primary" : "hud-btn-secondary"
                   }`}
                 >
-                  <Keyboard className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                  <Keyboard
+                    className="h-3.5 w-3.5 shrink-0"
+                    strokeWidth={1.75}
+                  />
                   <span className="hidden sm:inline">
                     {textMode ? "Use mic" : "Use text instead"}
                   </span>
@@ -1299,9 +1342,12 @@ export function ImmersiveRoomView({
                     onClick={actions.skipSpeaker}
                     disabled={isDisconnected}
                     title="Skip current speaker"
-                    className="inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-slate-600 bg-slate-800 px-3 text-xs font-medium text-slate-100 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="hud-btn-secondary hud-focus inline-flex h-9 items-center gap-1.5 px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <SkipForward className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    <SkipForward
+                      className="h-3.5 w-3.5 shrink-0"
+                      strokeWidth={1.75}
+                    />
                     <span className="hidden min-[360px]:inline">
                       Skip Speaker
                     </span>
@@ -1314,9 +1360,9 @@ export function ImmersiveRoomView({
                     onClick={() => setConfirmEnd(true)}
                     disabled={isDisconnected}
                     title="End the group discussion and generate report"
-                    className="inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-red-800 bg-[#451A1E] px-3 text-xs font-semibold text-red-100 transition-colors duration-150 hover:border-red-600 hover:bg-[#7F1D1D] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="hud-btn-danger hud-focus inline-flex h-9 items-center gap-1.5 px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <Square className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                    <Square className="h-3 w-3 shrink-0" strokeWidth={2} />
                     <span className="hidden min-[360px]:inline">End GD</span>
                   </button>
                 ) : (
@@ -1328,14 +1374,14 @@ export function ImmersiveRoomView({
                         actions.endGd();
                       }}
                       disabled={isDisconnected}
-                      className="inline-flex h-10 items-center rounded-[6px] border border-[#DC2626] bg-[#B91C1C] px-3 text-xs font-semibold text-white hover:bg-[#991B1B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                      className="hud-btn-danger hud-focus inline-flex h-9 items-center px-3 text-xs font-semibold text-white"
                     >
                       Confirm End
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmEnd(false)}
-                      className="inline-flex h-10 items-center rounded-[6px] border border-slate-600 bg-slate-800 px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                      className="hud-btn-secondary hud-focus inline-flex h-9 items-center px-2.5 text-xs font-medium"
                     >
                       Cancel
                     </button>
@@ -1349,9 +1395,12 @@ export function ImmersiveRoomView({
               type="button"
               onClick={handleExitToDashboard}
               title="Exit full screen and switch to Dashboard view"
-              className="inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-slate-600 bg-slate-800 px-3 text-xs font-medium text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+              className="hud-btn-secondary hud-focus inline-flex h-9 items-center gap-1.5 px-3 text-xs font-medium"
             >
-              <LayoutDashboard className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              <LayoutDashboard
+                className="h-3.5 w-3.5 shrink-0"
+                strokeWidth={1.75}
+              />
               <span className="hidden sm:inline">Dashboard view</span>
             </button>
           </nav>

@@ -234,19 +234,19 @@ export function SubtitleBar({
       role="status"
       aria-live="polite"
       aria-atomic="false"
-      className={`pointer-events-none mx-auto w-full max-w-2xl rounded-[8px] border border-slate-700 bg-[#0F172A]/[0.92] px-3.5 py-2.5 text-left text-white transition-opacity duration-300 motion-reduce:transition-none sm:px-4 sm:py-3 ${
+      className={`hud-surface-strong pointer-events-none mx-auto w-full max-w-[720px] rounded-[var(--hud-radius-card)] px-3.5 py-2.5 text-left transition-opacity duration-200 motion-reduce:transition-none sm:px-4 sm:py-3 ${
         fadingOut ? "opacity-0" : "opacity-100"
       }`}
     >
       <div className="flex items-start gap-2.5">
         <span
           aria-hidden="true"
-          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] border ${
+          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border ${
             displayed.mode === "user-recording"
-              ? "border-[#DC2626] bg-[#991B1B] text-white"
+              ? "border-[var(--hud-danger-border)] bg-[var(--hud-danger-bg)] text-white"
               : displayed.isAi
-              ? "border-[#2563EB] bg-[#1E40AF] text-white"
-              : "border-slate-600 bg-slate-800 text-slate-200"
+              ? "border-[var(--hud-accent-border)] bg-[var(--hud-accent)] text-white"
+              : "border-[var(--hud-border)] bg-white/10 text-[var(--hud-text)]"
           }`}
         >
           {displayed.mode === "user-transcribing" ? (
@@ -261,14 +261,16 @@ export function SubtitleBar({
           )}
         </span>
 
-        <div className="min-w-0 flex-1 text-xs leading-relaxed sm:text-sm">
-          <span className="mr-1.5 font-semibold text-white">
+        <div className="min-w-0 flex-1 line-clamp-3 text-xs leading-relaxed sm:text-sm">
+          <span className="mr-1.5 font-semibold text-[var(--hud-text)]">
             {displayed.speakerName}:
           </span>
-          <span className="break-words text-slate-200">{visibleText}</span>
+          <span className="break-words text-[var(--hud-text-body)]">
+            {visibleText}
+          </span>
           {displayed.mode === "user-recording" &&
             displayed.recordingSeconds !== undefined && (
-              <span className="ml-2 inline-block rounded border border-[#DC2626] bg-[#7F1D1D] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-red-100">
+              <span className="ml-2 inline-block rounded-[6px] border border-[var(--hud-danger-border)] bg-[var(--hud-danger-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--hud-danger-text)]">
                 {formatSeconds(displayed.recordingSeconds)}
               </span>
             )}

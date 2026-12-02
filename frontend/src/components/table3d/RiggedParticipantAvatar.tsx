@@ -2,9 +2,11 @@
 
 import {
   Component,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
+  useState,
   type ErrorInfo,
   type ReactNode,
   type RefObject,
@@ -28,7 +30,7 @@ import type { Participant } from "@/lib/types";
 import type { Vec3 } from "./layout";
 import type { TagAnchor, TagAnchorMap } from "./ParticipantTagOverlay";
 import type { SceneAssets } from "./sceneAssets";
-import { useAvatarAnimation } from "./useAvatarAnimation";
+import { normalizeBoneName, useAvatarAnimation } from "./useAvatarAnimation";
 
 // Module-level preload using the exact same URL constants & Meshopt flags as useGLTF below
 if (typeof window !== "undefined") {
@@ -101,6 +103,8 @@ interface AvatarErrorBoundaryProps {
   resetKey: string;
   seatLabel: string;
   modelId: string;
+  canRetry: boolean;
+  onRetry: () => void;
   fallback: ReactNode;
   children: ReactNode;
 }
@@ -135,12 +139,25 @@ class AvatarErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
+    const stackSummary = error.stack
+      ? `${error.message}\n${error.stack}`
+      : error.message;
     this.setState({ failedKey: this.props.resetKey });
+    if (this.props.canRetry) {
+      logAvatarStatus(
+        this.props.seatLabel,
+        this.props.modelId,
+        "error",
+        `retrying once after: ${error.message}`
+      );
+      this.props.onRetry();
+      return;
+    }
     logAvatarStatus(
       this.props.seatLabel,
       this.props.modelId,
       "error",
-      error.message
+      stackSummary
     );
     console.error(
       `[GDArena 3D] Failed to load rigged avatar (${this.props.modelId} @ ${this.props.seatLabel}):`,
@@ -331,7 +348,8 @@ function SeatDebugWireframes({
 
 type RegionKind = "outfit" | "trouser" | "skin" | "hair";
 
-function classifyBoneRegion(boneName: string): RegionKind {
+function classifyBoneRegion(rawBoneName: string): RegionKind {
+  const boneName = normalizeBoneName(rawBoneName);
   if (
     boneName === "Spine" ||
     boneName === "Spine1" ||
@@ -557,6 +575,7 @@ const pendingBundleDisposals = new Map<
 
 interface LoadedAvatarMeshProps {
   profile: AvatarVisualProfile;
+  modelUrl: string;
   seatLabel: string;
   tagKey: string;
   tagAnchorsRef: RefObject<TagAnchorMap>;
@@ -583,6 +602,7 @@ interface LoadedAvatarMeshProps {
 
 function LoadedAvatarMesh({
   profile,
+  modelUrl,
   seatLabel,
   tagKey,
   tagAnchorsRef,
@@ -610,7 +630,7 @@ function LoadedAvatarMesh({
 
   // Idiomatic top-level Suspense hook using exact URL constant from config/avatars.ts
   // (useDraco=false, useMeshopt=true -> matches preloadAllAvatarModels cache key 100%).
-  const gltf = useGLTF(profile.model.url, false, true);
+  const gltf = useGLTF(modelUrl, false, true);
 
   const appearance = useMemo(
     () =>
@@ -862,11 +882,24 @@ export function RiggedParticipantAvatar({
     ? `mod(${participant.name})`
     : `${seatIndex + 1}(${participant.name})`;
 
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  const modelUrl =
+    retryAttempt === 0
+      ? profile.model.url
+      : `${profile.model.url}?retry=${retryAttempt}`;
+
+  const handleRetry = useCallback(() => {
+    useGLTF.clear(profile.model.url);
+    setRetryAttempt((prev) => prev + 1);
+  }, [profile.model.url]);
+
   return (
     <AvatarErrorBoundary
-      resetKey={profile.model.url}
+      resetKey={modelUrl}
       seatLabel={seatLabel}
       modelId={profile.model.id}
+      canRetry={retryAttempt < 1}
+      onRetry={handleRetry}
       fallback={
         <NeutralSeatedPlaceholder
           tagKey={tagKey}
@@ -882,6 +915,7 @@ export function RiggedParticipantAvatar({
     >
       <LoadedAvatarMesh
         profile={profile}
+        modelUrl={modelUrl}
         seatLabel={seatLabel}
         tagKey={tagKey}
         tagAnchorsRef={tagAnchorsRef}

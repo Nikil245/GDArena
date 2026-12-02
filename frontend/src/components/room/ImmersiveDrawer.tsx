@@ -44,7 +44,7 @@ export function ImmersiveDrawer({
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
-      {/* Flat click-outside catcher (no blur/glassmorphism) */}
+      {/* Click-outside catcher */}
       <div
         aria-hidden="true"
         onClick={onClose}
@@ -55,17 +55,19 @@ export function ImmersiveDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-line bg-page text-ink"
+        className="hud-drawer relative z-10 flex h-full w-full max-w-md flex-col"
       >
-        <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-3">
-          <h2 className="text-sm font-semibold text-ink">{title}</h2>
+        <div className="flex items-center justify-between border-b border-[var(--hud-border)] px-4 py-3">
+          <h2 className="text-sm font-semibold text-[var(--hud-text)]">
+            {title}
+          </h2>
           <button
             ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label={`Close ${title}`}
             title="Close (Esc)"
-            className="ui-focus inline-flex h-8 w-8 items-center justify-center rounded-control border border-line-input bg-surface text-ink-secondary transition-colors duration-150 hover:border-line-strong hover:bg-subtle hover:text-ink"
+            className="hud-btn-secondary hud-focus inline-flex h-8 w-8 items-center justify-center"
           >
             <X className="h-4 w-4" strokeWidth={2} />
           </button>
