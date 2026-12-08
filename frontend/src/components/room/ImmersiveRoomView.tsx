@@ -57,7 +57,10 @@ import { RoomServiceStatusBanner } from "@/components/ServiceStatusBanner";
 import { TranscriptPanel } from "@/components/TranscriptPanel";
 import type { TagSafeInsets } from "@/components/table3d/ConferenceRoomScene";
 import { Table3DErrorBoundary } from "@/components/table3d/Table3DErrorBoundary";
-import { isWebGLAvailable } from "@/components/table3d/webgl";
+import {
+  detectWebGLCapability,
+  type WebGLCapabilityResult,
+} from "@/components/table3d/webgl";
 import type { UseAiSpeechResult } from "@/hooks/useAiSpeech";
 import { computeMobileViewport, useIsMobile } from "@/hooks/useIsMobile";
 import type {
@@ -147,8 +150,13 @@ export function ImmersiveRoomView({
   const [tableViewMode, setTableViewMode] = useState<TableViewMode>("3d");
   const [hasMounted3D, setHasMounted3D] = useState(false);
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>("high");
-  const [webglSupported, setWebglSupported] = useState(true);
+  const [webglCapability, setWebglCapability] =
+    useState<WebGLCapabilityResult | null>(null);
   const [sceneFailed, setSceneFailed] = useState(false);
+  const [failureReason, setFailureReason] = useState<string | null>(null);
+  const [sceneRetryKey, setSceneRetryKey] = useState(0);
+  const webglCapabilityRef = useRef<WebGLCapabilityResult | null>(null);
+  webglCapabilityRef.current = webglCapability;
   const { isMobile, isPortraitMobile, isLandscapeMobile, isShortViewport } =
     useIsMobile();
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -219,7 +227,11 @@ export function ImmersiveRoomView({
   // Mount-time capabilities, media queries & preferences
   useEffect(() => {
     setTableViewMode(loadTableViewMode());
-    setWebglSupported(isWebGLAvailable());
+    const capability = detectWebGLCapability();
+    setWebglCapability(capability);
+    if (!capability.supported) {
+      setFailureReason(capability.reason ?? "WebGL unavailable");
+    }
     setRotateHintDismissed(loadRotateHintDismissed());
 
     const canFullscreen = Boolean(
@@ -235,7 +247,9 @@ export function ImmersiveRoomView({
       window.innerHeight
     );
 
-    setGraphicsQuality(loadGraphicsQuality(initialViewport.isMobile));
+    setGraphicsQuality(
+      loadGraphicsQuality(initialViewport.isMobile, capability.isSoftwareRenderer)
+    );
 
     const syncMotion = () => setReducedMotion(motionMq.matches);
     const syncFullscreen = () =>
@@ -350,10 +364,61 @@ export function ImmersiveRoomView({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [fullscreenSupported, toggleFullscreen]);
 
-  const handleSelectTableView = useCallback((mode: TableViewMode) => {
-    setTableViewMode(mode);
-    saveTableViewMode(mode);
+  const handleSceneFailure = useCallback((reason?: string) => {
+    const resolvedReason = reason?.trim() || "WebGL context lost";
+    console.warn("[GDArena 3D] Falling back to 2D table:", {
+      reason: resolvedReason,
+      renderer: webglCapabilityRef.current?.renderer ?? null,
+    });
+    setSceneFailed(true);
+    setHasMounted3D(false);
+    setFailureReason(resolvedReason);
   }, []);
+
+  const handleSoftwareRendererDetected = useCallback(
+    (renderer: string | null) => {
+      setGraphicsQuality("low");
+      setWebglCapability((prev) =>
+        prev
+          ? {
+              ...prev,
+              isSoftwareRenderer: true,
+              renderer: prev.renderer ?? renderer,
+            }
+          : prev
+      );
+    },
+    []
+  );
+
+  const webglSupported = webglCapability?.supported ?? true;
+  const canRender3D = webglSupported && !sceneFailed;
+
+  const handleSelectTableView = useCallback(
+    (mode: TableViewMode) => {
+      if (mode === "3d" && (!webglSupported || sceneFailed)) {
+        const capability = detectWebGLCapability();
+        setWebglCapability(capability);
+        if (capability.supported) {
+          setSceneFailed(false);
+          setFailureReason(null);
+          if (capability.isSoftwareRenderer) {
+            setGraphicsQuality("low");
+          }
+          setSceneRetryKey((k) => k + 1);
+          setTableViewMode("3d");
+          saveTableViewMode("3d");
+        } else {
+          setFailureReason(capability.reason ?? "WebGL unavailable");
+          setTableViewMode("3d");
+        }
+        return;
+      }
+      setTableViewMode(mode);
+      saveTableViewMode(mode);
+    },
+    [webglSupported, sceneFailed]
+  );
 
   const handleSelectQuality = useCallback((next: GraphicsQuality) => {
     setGraphicsQuality(next);
@@ -376,9 +441,15 @@ export function ImmersiveRoomView({
     });
   }, []);
 
-  const handleSceneFailure = useCallback(() => {
-    setSceneFailed(true);
-  }, []);
+  const handleSkipSpeaker = useCallback(() => {
+    aiSpeech.stopCurrentSpeech();
+    actions.skipSpeaker();
+  }, [aiSpeech, actions]);
+
+  const drawerActions = useMemo(
+    () => ({ ...actions, skipSpeaker: handleSkipSpeaker }),
+    [actions, handleSkipSpeaker]
+  );
 
   const copyCode = async () => {
     try {
@@ -429,7 +500,6 @@ export function ImmersiveRoomView({
     }
   };
 
-  const canRender3D = webglSupported && !sceneFailed;
   const showing3D = mounted && tableViewMode === "3d" && canRender3D;
   const fallbackNotice = mounted && tableViewMode === "3d" && !canRender3D;
 
@@ -518,8 +588,18 @@ export function ImmersiveRoomView({
     >
       <div className="w-full max-w-4xl">
         {fallbackNotice && (
-          <div className="mb-3 rounded-[6px] border border-line bg-surface px-3 py-1.5 text-center text-caption text-ink-secondary">
-            3D view unavailable on this device — showing 2D table.
+          <div className="mb-3 flex flex-wrap items-center justify-center gap-2 rounded-[6px] border border-line bg-surface px-3 py-1.5 text-center text-caption text-ink-secondary">
+            <span>
+              3D view unavailable (
+              {failureReason ?? "WebGL unavailable"}) — showing 2D table.
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSelectTableView("3d")}
+              className="ui-focus rounded border border-line-strong px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-subtle"
+            >
+              Retry 3D
+            </button>
           </div>
         )}
         <div className="ui-card p-3 sm:p-4">
@@ -561,6 +641,7 @@ export function ImmersiveRoomView({
             }
           >
             <Table3DErrorBoundary
+              key={sceneRetryKey}
               fallback={fallback2D}
               onError={handleSceneFailure}
             >
@@ -584,6 +665,7 @@ export function ImmersiveRoomView({
                 scoreToasts={scoreToasts}
                 onWebGLFailure={handleSceneFailure}
                 onAutoDowngradeQuality={handleAutoDowngradeQuality}
+                onSoftwareRendererDetected={handleSoftwareRendererDetected}
               />
             </Table3DErrorBoundary>
           </div>
@@ -741,11 +823,14 @@ export function ImmersiveRoomView({
                 compact
                 activeSpeech={aiSpeech.activeSpeech}
                 getPlaybackProgress={aiSpeech.getPlaybackProgress}
+                getBoundaryCharIndex={aiSpeech.getBoundaryCharIndex}
+                interruptSeq={aiSpeech.interruptSeq}
                 userVoiceState={userVoiceSubtitle}
                 userName={you?.name ?? null}
                 transcript={snapshot.transcript}
                 welcomeCount={state.welcomeCount}
                 aiMuted={aiSpeech.muted}
+                autoplayBlocked={aiSpeech.autoplayBlocked}
                 reducedMotion={reducedMotion}
               />
             )}
@@ -783,7 +868,7 @@ export function ImmersiveRoomView({
               onDraftTextChange={setDraftText}
               onTextFormSubmit={handleTextFormSubmit}
               onTextKeyDown={handleTextKeyDown}
-              onSkipSpeaker={actions.skipSpeaker}
+              onSkipSpeaker={handleSkipSpeaker}
               onResetCamera={() => setResetCameraSignal((n) => n + 1)}
               onFocusSpeaker={() => setFocusSpeakerSignal((n) => n + 1)}
             />
@@ -795,7 +880,7 @@ export function ImmersiveRoomView({
             roomCode={roomCode}
             state={state}
             snapshot={snapshot}
-            actions={actions}
+            actions={drawerActions}
             you={you}
             roleLabel={you ? getRoleLabel(you.role, you.can_moderate) : null}
             canModerate={canModerate}
@@ -808,6 +893,7 @@ export function ImmersiveRoomView({
             isLowTime={isLowTime}
             showing3D={showing3D}
             canRender3D={canRender3D}
+            unavailableReason={failureReason}
             graphicsQuality={graphicsQuality}
             aiMuted={aiSpeech.muted}
             fullscreenSupported={fullscreenSupported}
@@ -1079,17 +1165,20 @@ export function ImmersiveRoomView({
                 <button
                   type="button"
                   onClick={() => handleSelectTableView("3d")}
-                  disabled={mounted && !canRender3D}
                   aria-pressed={showing3D}
                   title={
                     canRender3D
-                      ? "3D discussion room"
-                      : "3D view unavailable on this device"
+                      ? webglCapability?.isSoftwareRenderer
+                        ? "3D discussion room (software rendering · Low quality)"
+                        : "3D discussion room"
+                      : `${failureReason ?? "WebGL unavailable"} — click to retry 3D`
                   }
                   className={`hud-focus inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium ${
                     showing3D
                       ? "hud-chip-active font-semibold"
-                      : "text-[var(--hud-text-muted)] hover:text-[var(--hud-text)] disabled:cursor-not-allowed disabled:opacity-40"
+                      : !canRender3D
+                      ? "text-amber-300/90 hover:text-[var(--hud-text)]"
+                      : "text-[var(--hud-text-muted)] hover:text-[var(--hud-text)]"
                   }`}
                 >
                   <Box className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -1350,11 +1439,14 @@ export function ImmersiveRoomView({
           <CaptionOverlay
             activeSpeech={aiSpeech.activeSpeech}
             getPlaybackProgress={aiSpeech.getPlaybackProgress}
+            getBoundaryCharIndex={aiSpeech.getBoundaryCharIndex}
+            interruptSeq={aiSpeech.interruptSeq}
             userVoiceState={userVoiceSubtitle}
             userName={you?.name ?? null}
             transcript={snapshot.transcript}
             welcomeCount={state.welcomeCount}
             aiMuted={aiSpeech.muted}
+            autoplayBlocked={aiSpeech.autoplayBlocked}
             reducedMotion={reducedMotion}
           />
         )}
@@ -1595,7 +1687,7 @@ export function ImmersiveRoomView({
                 {snapshot.current_speaker && (
                   <button
                     type="button"
-                    onClick={actions.skipSpeaker}
+                    onClick={handleSkipSpeaker}
                     disabled={isDisconnected}
                     title="Skip current speaker"
                     className="hud-btn-secondary hud-focus inline-flex h-9 items-center gap-1.5 px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
@@ -1698,7 +1790,7 @@ export function ImmersiveRoomView({
             disabled={isDisconnected}
             onStartGd={actions.startGd}
             onEndGd={actions.endGd}
-            onSkipSpeaker={actions.skipSpeaker}
+            onSkipSpeaker={handleSkipSpeaker}
             onGrantTurn={actions.grantTurn}
             onAdjustScore={actions.adjustScore}
           />

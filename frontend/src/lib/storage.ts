@@ -185,9 +185,10 @@ export function saveRotateHintDismissed(): void {
 export function detectDefaultGraphicsQuality(
   isCompactDevice: boolean,
   deviceMemory?: number,
-  hardwareConcurrency?: number
+  hardwareConcurrency?: number,
+  isSoftwareRenderer = false
 ): GraphicsQuality {
-  if (isCompactDevice) return "low";
+  if (isCompactDevice || isSoftwareRenderer) return "low";
   if (
     (typeof deviceMemory === "number" && deviceMemory > 0 && deviceMemory <= 4) ||
     (typeof hardwareConcurrency === "number" &&
@@ -199,19 +200,30 @@ export function detectDefaultGraphicsQuality(
   return "high";
 }
 
-export function loadGraphicsQuality(isCompactDevice: boolean): GraphicsQuality {
+export function loadGraphicsQuality(
+  isCompactDevice: boolean,
+  isSoftwareRenderer = false
+): GraphicsQuality {
   if (!isBrowser()) {
-    return detectDefaultGraphicsQuality(isCompactDevice);
+    return detectDefaultGraphicsQuality(
+      isCompactDevice,
+      undefined,
+      undefined,
+      isSoftwareRenderer
+    );
   }
   const nav = window.navigator as Navigator & { deviceMemory?: number };
   const fallback = detectDefaultGraphicsQuality(
     isCompactDevice,
     nav.deviceMemory,
-    nav.hardwareConcurrency
+    nav.hardwareConcurrency,
+    isSoftwareRenderer
   );
   try {
     const raw = window.localStorage.getItem(GRAPHICS_QUALITY_KEY);
-    if (raw === "low" || raw === "medium" || raw === "high") return raw;
+    if (raw === "low" || raw === "medium" || raw === "high") {
+      return isSoftwareRenderer ? "low" : raw;
+    }
     return fallback;
   } catch {
     return fallback;

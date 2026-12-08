@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   Box,
@@ -21,7 +21,10 @@ import {
 import type { Participant, QueueItem, Room, Speaker } from "@/lib/types";
 import { RoundTable2D } from "./RoundTable2D";
 import { Table3DErrorBoundary } from "./table3d/Table3DErrorBoundary";
-import { isWebGLAvailable } from "./table3d/webgl";
+import {
+  detectWebGLCapability,
+  type WebGLCapabilityResult,
+} from "./table3d/webgl";
 
 const DiscussionTable3D = dynamic(
   () =>
@@ -61,20 +64,31 @@ export function RoundTable({
   const [viewMode, setViewMode] = useState<TableViewMode>("3d");
   const [hasMounted3D, setHasMounted3D] = useState(false);
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>("high");
-  const [webglSupported, setWebglSupported] = useState(true);
+  const [webglCapability, setWebglCapability] =
+    useState<WebGLCapabilityResult | null>(null);
   const [sceneFailed, setSceneFailed] = useState(false);
+  const [failureReason, setFailureReason] = useState<string | null>(null);
+  const [sceneRetryKey, setSceneRetryKey] = useState(0);
+  const webglCapabilityRef = useRef<WebGLCapabilityResult | null>(null);
+  webglCapabilityRef.current = webglCapability;
   const [isCompact, setIsCompact] = useState(false);
   const [resetCameraSignal, setResetCameraSignal] = useState(0);
   const [focusSpeakerSignal, setFocusSpeakerSignal] = useState(0);
 
   useEffect(() => {
     setViewMode(loadTableViewMode());
-    setWebglSupported(isWebGLAvailable());
+    const capability = detectWebGLCapability();
+    setWebglCapability(capability);
+    if (!capability.supported) {
+      setFailureReason(capability.reason ?? "WebGL unavailable");
+    }
 
     const mediaQuery = window.matchMedia("(max-width: 639px)");
     const syncCompact = () => setIsCompact(mediaQuery.matches);
     syncCompact();
-    setGraphicsQuality(loadGraphicsQuality(mediaQuery.matches));
+    setGraphicsQuality(
+      loadGraphicsQuality(mediaQuery.matches, capability.isSoftwareRenderer)
+    );
 
     if (typeof mediaQuery.addEventListener === "function") {
       mediaQuery.addEventListener("change", syncCompact);
@@ -93,10 +107,61 @@ export function RoundTable({
     };
   }, []);
 
-  const handleSelectView = useCallback((mode: TableViewMode) => {
-    setViewMode(mode);
-    saveTableViewMode(mode);
+  const handleSceneFailure = useCallback((reason?: string) => {
+    const resolvedReason = reason?.trim() || "WebGL context lost";
+    console.warn("[GDArena 3D] Falling back to 2D table:", {
+      reason: resolvedReason,
+      renderer: webglCapabilityRef.current?.renderer ?? null,
+    });
+    setSceneFailed(true);
+    setHasMounted3D(false);
+    setFailureReason(resolvedReason);
   }, []);
+
+  const handleSoftwareRendererDetected = useCallback(
+    (renderer: string | null) => {
+      setGraphicsQuality("low");
+      setWebglCapability((prev) =>
+        prev
+          ? {
+              ...prev,
+              isSoftwareRenderer: true,
+              renderer: prev.renderer ?? renderer,
+            }
+          : prev
+      );
+    },
+    []
+  );
+
+  const webglSupported = webglCapability?.supported ?? true;
+  const canRender3D = webglSupported && !sceneFailed;
+
+  const handleSelectView = useCallback(
+    (mode: TableViewMode) => {
+      if (mode === "3d" && !canRender3D) {
+        const capability = detectWebGLCapability();
+        setWebglCapability(capability);
+        if (capability.supported) {
+          setSceneFailed(false);
+          setFailureReason(null);
+          if (capability.isSoftwareRenderer) {
+            setGraphicsQuality("low");
+          }
+          setSceneRetryKey((k) => k + 1);
+          setViewMode("3d");
+          saveTableViewMode("3d");
+        } else {
+          setFailureReason(capability.reason ?? "WebGL unavailable");
+          setViewMode("3d");
+        }
+        return;
+      }
+      setViewMode(mode);
+      saveTableViewMode(mode);
+    },
+    [canRender3D]
+  );
 
   const handleToggleQuality = useCallback(() => {
     setGraphicsQuality((prev) => {
@@ -114,12 +179,7 @@ export function RoundTable({
     });
   }, []);
 
-  const handleSceneFailure = useCallback(() => {
-    setSceneFailed(true);
-  }, []);
-
   const players = participants.filter((p) => p.role === "player");
-  const canRender3D = webglSupported && !sceneFailed;
   const showing3D = mounted && viewMode === "3d" && canRender3D;
   const fallbackNotice = mounted && viewMode === "3d" && !canRender3D;
 
@@ -229,17 +289,20 @@ export function RoundTable({
             <button
               type="button"
               onClick={() => handleSelectView("3d")}
-              disabled={mounted && !canRender3D}
               aria-pressed={showing3D}
               title={
                 canRender3D
-                  ? "Show 3D conference table"
-                  : "3D view unavailable on this device"
+                  ? webglCapability?.isSoftwareRenderer
+                    ? "Show 3D conference table (software rendering · Low quality)"
+                    : "Show 3D conference table"
+                  : `${failureReason ?? "WebGL unavailable"} — click to retry 3D`
               }
               className={`ui-focus inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-chip px-2.5 py-1.5 text-[11px] font-medium transition-colors duration-150 sm:min-h-[28px] sm:px-2.5 sm:py-1 ${
                 showing3D
                   ? "bg-surface font-semibold text-ink shadow-card"
-                  : "text-ink-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
+                  : !canRender3D
+                  ? "text-amber-700 hover:text-ink"
+                  : "text-ink-muted hover:text-ink"
               }`}
             >
               <Box className="h-3 w-3 shrink-0" strokeWidth={1.75} />
@@ -263,8 +326,18 @@ export function RoundTable({
       </div>
 
       {fallbackNotice && (
-        <div className="ui-card-subtle mb-3 px-3 py-1.5 text-caption text-ink-secondary">
-          3D view unavailable in this browser — showing 2D table.
+        <div className="ui-card-subtle mb-3 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-caption text-ink-secondary">
+          <span>
+            3D view unavailable ({failureReason ?? "WebGL unavailable"}) —
+            showing 2D table.
+          </span>
+          <button
+            type="button"
+            onClick={() => handleSelectView("3d")}
+            className="ui-focus rounded border border-line-strong px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-surface"
+          >
+            Retry 3D
+          </button>
         </div>
       )}
 
@@ -284,6 +357,7 @@ export function RoundTable({
               }
             >
               <Table3DErrorBoundary
+                key={sceneRetryKey}
                 fallback={fallback2D}
                 onError={handleSceneFailure}
               >
@@ -303,6 +377,7 @@ export function RoundTable({
                   focusSpeakerSignal={focusSpeakerSignal}
                   onWebGLFailure={handleSceneFailure}
                   onAutoDowngradeQuality={handleAutoDowngradeQuality}
+                  onSoftwareRendererDetected={handleSoftwareRendererDetected}
                 />
               </Table3DErrorBoundary>
             </div>

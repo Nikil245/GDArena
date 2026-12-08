@@ -28,6 +28,23 @@ import {
   type TagElementMap,
 } from "./ParticipantTagOverlay";
 import { SeatDebugPanel } from "./SeatDebugPanel";
+import { inspectWebGLRenderer } from "./webgl";
+
+const CONTEXT_RESTORE_TIMEOUT_MS = 8_000;
+
+function disposeWebGLRenderer(renderer: THREE.WebGLRenderer | null): void {
+  if (!renderer) return;
+  try {
+    renderer.renderLists?.dispose();
+    renderer.dispose();
+    const rawCtx = renderer.getContext();
+    if (rawCtx && !rawCtx.isContextLost()) {
+      renderer.forceContextLoss();
+    }
+  } catch {
+    // Ignore disposal errors during unmount/HMR
+  }
+}
 
 export interface DiscussionTable3DProps {
   room: Room;
@@ -47,8 +64,9 @@ export interface DiscussionTable3DProps {
   focusSpeakerSignal?: number;
   safeInsets?: TagSafeInsets;
   scoreToasts?: ReadonlyMap<number, string>;
-  onWebGLFailure?: () => void;
+  onWebGLFailure?: (reason?: string) => void;
   onAutoDowngradeQuality?: () => void;
+  onSoftwareRendererDetected?: (renderer: string | null) => void;
 }
 
 export function DiscussionTable3D({
@@ -71,6 +89,7 @@ export function DiscussionTable3D({
   scoreToasts,
   onWebGLFailure,
   onAutoDowngradeQuality,
+  onSoftwareRendererDetected,
 }: DiscussionTable3DProps) {
   const [isTabVisible, setIsTabVisible] = useState<boolean>(() =>
     typeof document === "undefined"
@@ -78,6 +97,8 @@ export function DiscussionTable3D({
       : document.visibilityState !== "hidden"
   );
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
+  const [canvasRemountKey, setCanvasRemountKey] = useState(0);
   const [seatDebugEnabled, setSeatDebugEnabled] = useState(false);
   const [perfDebugEnabled, setPerfDebugEnabled] = useState(false);
   const [seatingConfig, setSeatingConfig] = useState<SeatingConfig>(
@@ -85,6 +106,17 @@ export function DiscussionTable3D({
   );
   const [showDebugWireframes, setShowDebugWireframes] = useState(false);
   const cleanupContextListenerRef = useRef<(() => void) | null>(null);
+  const glRendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const rendererInfoRef = useRef<string | null>(null);
+  const restoreTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unmountDisposeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const isUnmountingRef = useRef(false);
+  const onWebGLFailureRef = useRef(onWebGLFailure);
+  onWebGLFailureRef.current = onWebGLFailure;
+  const onSoftwareRendererRef = useRef(onSoftwareRendererDetected);
+  onSoftwareRendererRef.current = onSoftwareRendererDetected;
   const tagAnchorsRef = useRef<TagAnchorMap>(new Map());
   const tagElementsRef = useRef<TagElementMap>(new Map());
   const perfTextRef = useRef<HTMLPreElement | null>(null);
@@ -126,12 +158,86 @@ export function DiscussionTable3D({
     };
   }, []);
 
-  useEffect(() => {
-    return () => {
-      cleanupContextListenerRef.current?.();
-      cleanupContextListenerRef.current = null;
+  const attachContextListeners = useCallback((gl: THREE.WebGLRenderer) => {
+    cleanupContextListenerRef.current?.();
+    const canvas = gl.domElement;
+    canvas.style.touchAction = "none";
+
+    const clearRestoreTimeout = () => {
+      if (restoreTimeoutRef.current !== null) {
+        clearTimeout(restoreTimeoutRef.current);
+        restoreTimeoutRef.current = null;
+      }
+    };
+
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      if (isUnmountingRef.current) return;
+
+      console.warn(
+        "[GDArena 3D] WebGL context lost; waiting for browser restore…",
+        { renderer: rendererInfoRef.current }
+      );
+      setContextLost(true);
+
+      clearRestoreTimeout();
+      restoreTimeoutRef.current = setTimeout(() => {
+        restoreTimeoutRef.current = null;
+        if (isUnmountingRef.current) return;
+        console.warn(
+          "[GDArena 3D] WebGL context did not restore in time; falling back to 2D.",
+          { renderer: rendererInfoRef.current }
+        );
+        onWebGLFailureRef.current?.("WebGL context lost");
+      }, CONTEXT_RESTORE_TIMEOUT_MS);
+    };
+
+    const handleContextRestored = () => {
+      clearRestoreTimeout();
+      if (isUnmountingRef.current) return;
+      console.info(
+        "[GDArena 3D] WebGL context restored; remounting 3D scene.",
+        { renderer: rendererInfoRef.current }
+      );
+      setContextLost(false);
+      setCanvasRemountKey((k) => k + 1);
+    };
+
+    canvas.addEventListener("webglcontextlost", handleContextLost);
+    canvas.addEventListener("webglcontextrestored", handleContextRestored);
+    cleanupContextListenerRef.current = () => {
+      clearRestoreTimeout();
+      canvas.removeEventListener("webglcontextlost", handleContextLost);
+      canvas.removeEventListener("webglcontextrestored", handleContextRestored);
     };
   }, []);
+
+  useEffect(() => {
+    isUnmountingRef.current = false;
+    if (unmountDisposeTimerRef.current !== null) {
+      clearTimeout(unmountDisposeTimerRef.current);
+      unmountDisposeTimerRef.current = null;
+    }
+    if (glRendererRef.current) {
+      attachContextListeners(glRendererRef.current);
+    }
+
+    return () => {
+      isUnmountingRef.current = true;
+      cleanupContextListenerRef.current?.();
+      cleanupContextListenerRef.current = null;
+
+      // Defer context disposal by one tick so React Strict Mode re-mounts cancel it cleanly,
+      // while genuine unmounts release the WebGL context immediately without leaking.
+      unmountDisposeTimerRef.current = setTimeout(() => {
+        unmountDisposeTimerRef.current = null;
+        if (!isUnmountingRef.current) return;
+        const renderer = glRendererRef.current;
+        glRendererRef.current = null;
+        disposeWebGLRenderer(renderer);
+      }, 0);
+    };
+  }, [attachContextListeners]);
 
   const players = useMemo(
     () =>
@@ -303,6 +409,7 @@ export function DiscussionTable3D({
   return (
     <div className={containerClasses}>
       <Canvas
+        key={canvasRemountKey}
         dpr={
           resolvedQuality === "high"
             ? [1, 1.5]
@@ -312,7 +419,7 @@ export function DiscussionTable3D({
         }
         shadows={!isCompact && resolvedQuality === "high"}
         frameloop={
-          !isTabVisible || paused
+          !isTabVisible || paused || contextLost
             ? "never"
             : useDemandLoop
             ? "demand"
@@ -328,22 +435,30 @@ export function DiscussionTable3D({
         gl={{
           antialias: allowAntialias,
           powerPreference: "high-performance",
+          failIfMajorPerformanceCaveat: false,
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.04,
           outputColorSpace: THREE.SRGBColorSpace,
         }}
         onCreated={({ gl }) => {
-          cleanupContextListenerRef.current?.();
-          const canvas = gl.domElement;
-          canvas.style.touchAction = "none";
-          const handleContextLost = (event: Event) => {
-            event.preventDefault();
-            onWebGLFailure?.();
-          };
-          canvas.addEventListener("webglcontextlost", handleContextLost);
-          cleanupContextListenerRef.current = () => {
-            canvas.removeEventListener("webglcontextlost", handleContextLost);
-          };
+          if (glRendererRef.current && glRendererRef.current !== gl) {
+            disposeWebGLRenderer(glRendererRef.current);
+          }
+          glRendererRef.current = gl;
+          setContextLost(false);
+
+          const info = inspectWebGLRenderer(gl.getContext());
+          rendererInfoRef.current = info.renderer;
+          console.info("[GDArena 3D] WebGL context ready:", {
+            renderer: info.renderer,
+            vendor: info.vendor,
+            isSoftwareRenderer: info.isSoftwareRenderer,
+          });
+          if (info.isSoftwareRenderer) {
+            onSoftwareRendererRef.current?.(info.renderer);
+          }
+
+          attachContextListeners(gl);
         }}
       >
         <AdaptiveDpr pixelated />
@@ -415,8 +530,8 @@ export function DiscussionTable3D({
         />
       )}
 
-      {/* Small non-blocking indicator while GLB characters stream in */}
-      {modelsLoading && (
+      {/* Small non-blocking indicator while restoring WebGL context or streaming GLB characters */}
+      {(contextLost || modelsLoading) && (
         <div
           role="status"
           aria-live="polite"
@@ -430,7 +545,9 @@ export function DiscussionTable3D({
             className="h-3 w-3 animate-spin text-blue-400"
             strokeWidth={2}
           />
-          <span>Loading participants…</span>
+          <span>
+            {contextLost ? "Restoring 3D…" : "Loading participants…"}
+          </span>
         </div>
       )}
 

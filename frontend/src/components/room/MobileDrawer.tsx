@@ -59,6 +59,7 @@ export interface MobileDrawerProps {
   isLowTime: boolean;
   showing3D: boolean;
   canRender3D: boolean;
+  unavailableReason?: string | null;
   graphicsQuality: GraphicsQuality;
   aiMuted: boolean;
   fullscreenSupported: boolean;
@@ -116,6 +117,7 @@ export function MobileDrawer({
   isLowTime,
   showing3D,
   canRender3D,
+  unavailableReason = null,
   graphicsQuality,
   aiMuted,
   fullscreenSupported,
@@ -540,12 +542,18 @@ export function MobileDrawer({
                     <button
                       type="button"
                       onClick={() => onSelectTableView("3d")}
-                      disabled={!canRender3D}
                       aria-pressed={showing3D}
+                      title={
+                        canRender3D
+                          ? "3D discussion room"
+                          : `${unavailableReason ?? "WebGL unavailable"} — tap to retry`
+                      }
                       className={`hud-focus inline-flex h-10 items-center justify-center gap-1.5 rounded-[6px] text-xs font-medium ${
                         showing3D
                           ? "hud-chip-active font-semibold"
-                          : "text-[var(--hud-text-muted)] hover:text-[var(--hud-text)] disabled:cursor-not-allowed disabled:opacity-40"
+                          : !canRender3D
+                          ? "text-amber-300/90 hover:text-[var(--hud-text)]"
+                          : "text-[var(--hud-text-muted)] hover:text-[var(--hud-text)]"
                       }`}
                     >
                       <Box className="h-4 w-4" strokeWidth={1.8} />

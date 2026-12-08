@@ -44,6 +44,7 @@ export interface UseAiSpeechOptions {
   welcomeCount: number;
   isHumanRecording: boolean;
   aiPaused?: boolean;
+  currentSpeakerId?: number | null;
   onPlaybackEnded?: (turnId: number) => void;
 }
 
@@ -59,6 +60,9 @@ export interface UseAiSpeechResult {
   aiSpeakingParticipantId: number | null;
   activeSpeech: ActiveAiSpeech | null;
   getPlaybackProgress: () => number | null;
+  getBoundaryCharIndex: () => number | null;
+  stopCurrentSpeech: () => void;
+  interruptSeq: number;
 }
 
 function revokeItemBlob(item: QueuedSpeechItem): void {
@@ -75,6 +79,7 @@ export function useAiSpeech({
   welcomeCount,
   isHumanRecording,
   aiPaused = false,
+  currentSpeakerId,
   onPlaybackEnded,
 }: UseAiSpeechOptions): UseAiSpeechResult {
   const [muted, setMuted] = useState(false);
@@ -85,6 +90,7 @@ export function useAiSpeech({
     number | null
   >(null);
   const [activeSpeech, setActiveSpeech] = useState<ActiveAiSpeech | null>(null);
+  const [interruptSeq, setInterruptSeq] = useState(0);
   const activeSpeechRef = useRef<ActiveAiSpeech | null>(null);
   activeSpeechRef.current = activeSpeech;
 
@@ -94,6 +100,7 @@ export function useAiSpeech({
   const activeBlobUrlRef = useRef<string | null>(null);
   const activeTestUrlRef = useRef<string | null>(null);
   const aiAudioDisconnectRef = useRef<(() => void) | null>(null);
+  const boundaryCharIndexRef = useRef<number | null>(null);
   const mutedRef = useRef(muted);
   const roomStatusRef = useRef(roomStatus);
   const humanRecordingRef = useRef(isHumanRecording);
@@ -117,48 +124,56 @@ export function useAiSpeech({
     }
   }, []);
 
-  const stopActivePlayback = useCallback((clearQueue: boolean) => {
-    disconnectAiAnalyser();
-    if (clearQueue) {
-      for (const item of queueRef.current) {
-        revokeItemBlob(item);
+  const stopActivePlayback = useCallback(
+    (clearQueue: boolean, interrupted = false) => {
+      const hadActiveSpeech = activeSpeechRef.current !== null;
+      disconnectAiAnalyser();
+      boundaryCharIndexRef.current = null;
+      if (clearQueue) {
+        for (const item of queueRef.current) {
+          revokeItemBlob(item);
+        }
+        queueRef.current = [];
       }
-      queueRef.current = [];
-    }
-    const audio = activeAudioRef.current;
-    if (audio) {
-      audio.onloadedmetadata = null;
-      audio.onplaying = null;
-      audio.onended = null;
-      audio.onerror = null;
-      try {
-        audio.pause();
-        audio.src = "";
-      } catch {
-        // Ignore
+      const audio = activeAudioRef.current;
+      if (audio) {
+        audio.onloadedmetadata = null;
+        audio.onplaying = null;
+        audio.onended = null;
+        audio.onerror = null;
+        try {
+          audio.pause();
+          audio.src = "";
+        } catch {
+          // Ignore
+        }
+        activeAudioRef.current = null;
       }
-      activeAudioRef.current = null;
-    }
-    if (activeBlobUrlRef.current) {
-      URL.revokeObjectURL(activeBlobUrlRef.current);
-      activeBlobUrlRef.current = null;
-    }
-    if (activeTestUrlRef.current) {
-      URL.revokeObjectURL(activeTestUrlRef.current);
-      activeTestUrlRef.current = null;
-    }
-    if (isSpeechSupported()) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
       }
-    }
-    playingRef.current = false;
-    setTestingVoice(false);
-    setAiSpeakingParticipantId(null);
-    setActiveSpeech(null);
-  }, [disconnectAiAnalyser]);
+      if (activeTestUrlRef.current) {
+        URL.revokeObjectURL(activeTestUrlRef.current);
+        activeTestUrlRef.current = null;
+      }
+      if (isSpeechSupported()) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignore
+        }
+      }
+      playingRef.current = false;
+      setTestingVoice(false);
+      setAiSpeakingParticipantId(null);
+      setActiveSpeech(null);
+      if (interrupted || hadActiveSpeech) {
+        setInterruptSeq((n) => n + 1);
+      }
+    },
+    [disconnectAiAnalyser]
+  );
 
   // Load browser speechSynthesis voices asynchronously (fallback only)
   useEffect(() => {
@@ -203,6 +218,7 @@ export function useAiSpeech({
     utterance.pitch = pitch;
     utterance.rate = rate;
     utterance.onstart = () => {
+      boundaryCharIndexRef.current = 0;
       setAiSpeakingParticipantId(item.participantId);
       const wordCount = item.text.trim().split(/\s+/).filter(Boolean).length;
       const estimatedSeconds =
@@ -217,7 +233,13 @@ export function useAiSpeech({
         durationSeconds: estimatedSeconds,
       });
     };
+    utterance.onboundary = (ev) => {
+      if (typeof ev.charIndex === "number" && Number.isFinite(ev.charIndex)) {
+        boundaryCharIndexRef.current = ev.charIndex;
+      }
+    };
     utterance.onend = () => {
+      boundaryCharIndexRef.current = null;
       lastAudioEndedPerfRef.current = performance.now();
       playingRef.current = false;
       setAiSpeakingParticipantId(null);
@@ -227,6 +249,7 @@ export function useAiSpeech({
     };
     utterance.onerror = (ev) => {
       console.error("[GDArena Audio] Fallback speechSynthesis error:", ev);
+      boundaryCharIndexRef.current = null;
       lastAudioEndedPerfRef.current = performance.now();
       playingRef.current = false;
       setAiSpeakingParticipantId(null);
@@ -316,6 +339,7 @@ export function useAiSpeech({
       const finishAndAdvance = (fallback: boolean, reportEnd: boolean) => {
         if (activeAudioRef.current !== audio) return;
         disconnectAiAnalyser();
+        boundaryCharIndexRef.current = null;
         activeAudioRef.current = null;
         if (activeBlobUrlRef.current) {
           URL.revokeObjectURL(activeBlobUrlRef.current);
@@ -361,6 +385,7 @@ export function useAiSpeech({
 
       audio.onplaying = () => {
         if (activeAudioRef.current !== audio) return;
+        boundaryCharIndexRef.current = null;
         resumeAudioAnalyserContext();
         const nowPerf = performance.now();
         const prevEnd = lastAudioEndedPerfRef.current;
@@ -449,6 +474,16 @@ export function useAiSpeech({
       stopActivePlayback(true);
     }
   }, [muted, aiPaused, roomStatus, stopActivePlayback]);
+
+  // Immediately stop stale AI playback if speaker changes (e.g. moderator skip / floor change)
+  useEffect(() => {
+    if (currentSpeakerId === undefined) return;
+    const current = activeSpeechRef.current;
+    if (current && currentSpeakerId !== current.participantId) {
+      stopActivePlayback(false, true);
+      playNextRef.current();
+    }
+  }, [currentSpeakerId, stopActivePlayback]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -622,6 +657,12 @@ export function useAiSpeech({
       audio.duration > 0 &&
       audio.duration !== Number.POSITIVE_INFINITY
     ) {
+      if (audio.ended) {
+        return 1;
+      }
+      if (audio.paused) {
+        return null;
+      }
       return Math.max(0, Math.min(1, audio.currentTime / audio.duration));
     }
     const current = activeSpeechRef.current;
@@ -631,6 +672,15 @@ export function useAiSpeech({
     }
     return null;
   }, []);
+
+  const getBoundaryCharIndex = useCallback((): number | null => {
+    return boundaryCharIndexRef.current;
+  }, []);
+
+  const stopCurrentSpeech = useCallback(() => {
+    stopActivePlayback(false, true);
+    playNextRef.current();
+  }, [stopActivePlayback]);
 
   return {
     muted,
@@ -644,5 +694,8 @@ export function useAiSpeech({
     aiSpeakingParticipantId,
     activeSpeech,
     getPlaybackProgress,
+    getBoundaryCharIndex,
+    stopCurrentSpeech,
+    interruptSeq,
   };
 }

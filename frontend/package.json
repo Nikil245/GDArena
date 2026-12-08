@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "jiti src/lib/__tests__/apiFetch.test.ts && jiti src/lib/__tests__/serviceStatus.test.ts && jiti src/lib/__tests__/immersive.test.ts && jiti src/lib/__tests__/lipSync.test.ts && jiti src/lib/__tests__/seating.test.ts && jiti src/lib/__tests__/avatars.test.ts"
+    "test": "jiti src/lib/__tests__/apiFetch.test.ts && jiti src/lib/__tests__/serviceStatus.test.ts && jiti src/lib/__tests__/immersive.test.ts && jiti src/lib/__tests__/captions.test.ts && jiti src/lib/__tests__/webgl.test.ts && jiti src/lib/__tests__/lipSync.test.ts && jiti src/lib/__tests__/seating.test.ts && jiti src/lib/__tests__/avatars.test.ts"
   },
   "dependencies": {
     "@fontsource/inter": "^5.1.1",

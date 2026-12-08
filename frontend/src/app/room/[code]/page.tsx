@@ -90,6 +90,7 @@ export default function RoomPage({ params }: RoomPageProps) {
     welcomeCount: state.welcomeCount,
     isHumanRecording,
     aiPaused: llmExhausted,
+    currentSpeakerId: snapshot?.current_speaker?.participant_id ?? null,
     onPlaybackEnded: actions.reportPlaybackEnded,
   });
 
