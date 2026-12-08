@@ -1,5 +1,6 @@
 import assert from "assert/strict";
 import { computeTableLayout } from "../../components/table3d/layout";
+import { computeMobileViewport } from "../../hooks/useIsMobile";
 import { revealSubtitleText } from "../subtitles";
 import {
   loadGraphicsQuality,
@@ -95,8 +96,29 @@ it("defaults room layout mode to immersive safely when window/localStorage is un
 it("defaults graphics quality to low on compact devices and high on desktop safely without localStorage", () => {
   assert.equal(loadGraphicsQuality(true), "low");
   assert.equal(loadGraphicsQuality(false), "high");
-  saveGraphicsQuality("low");
+  saveGraphicsQuality("medium");
   assert.equal(loadGraphicsQuality(false), "high");
+});
+
+it("classifies portrait mobile, landscape mobile, and desktop viewports accurately", () => {
+  const portrait = computeMobileViewport(390, 844);
+  assert.equal(portrait.isMobile, true);
+  assert.equal(portrait.isPortraitMobile, true);
+  assert.equal(portrait.isLandscapeMobile, false);
+
+  const landscape = computeMobileViewport(844, 390);
+  assert.equal(landscape.isMobile, true);
+  assert.equal(landscape.isPortraitMobile, false);
+  assert.equal(landscape.isLandscapeMobile, true);
+
+  for (const [w, h] of [
+    [768, 1024],
+    [1366, 768],
+    [1920, 1080],
+  ]) {
+    const desktop = computeMobileViewport(w, h);
+    assert.equal(desktop.isMobile, false, `${w}x${h} should use desktop HUD`);
+  }
 });
 
 let passed = 0;

@@ -286,7 +286,13 @@ export function DiscussionTable3D({
   return (
     <div className={containerClasses}>
       <Canvas
-        dpr={resolvedQuality === "high" ? [1, 1.5] : [1, 1]}
+        dpr={
+          resolvedQuality === "high"
+            ? [1, 1.5]
+            : resolvedQuality === "medium"
+            ? [1, 1.25]
+            : [1, 1]
+        }
         shadows={resolvedQuality === "high"}
         frameloop={isTabVisible && !paused ? "always" : "never"}
         camera={{

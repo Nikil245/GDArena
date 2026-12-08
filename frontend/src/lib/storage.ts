@@ -2,7 +2,7 @@ import type { StoredSession } from "./types";
 
 export type TableViewMode = "3d" | "2d";
 export type RoomLayoutMode = "immersive" | "dashboard";
-export type GraphicsQuality = "high" | "low";
+export type GraphicsQuality = "low" | "medium" | "high";
 
 const SESSION_PREFIX = "gdarena:session:";
 const PROFILE_KEY = "gdarena:player_profile";
@@ -187,7 +187,7 @@ export function loadGraphicsQuality(isCompactDevice: boolean): GraphicsQuality {
   if (!isBrowser()) return fallback;
   try {
     const raw = window.localStorage.getItem(GRAPHICS_QUALITY_KEY);
-    if (raw === "low" || raw === "high") return raw;
+    if (raw === "low" || raw === "medium" || raw === "high") return raw;
     return fallback;
   } catch {
     return fallback;

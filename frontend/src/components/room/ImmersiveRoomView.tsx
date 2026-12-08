@@ -59,6 +59,7 @@ import type { TagSafeInsets } from "@/components/table3d/ConferenceRoomScene";
 import { Table3DErrorBoundary } from "@/components/table3d/Table3DErrorBoundary";
 import { isWebGLAvailable } from "@/components/table3d/webgl";
 import type { UseAiSpeechResult } from "@/hooks/useAiSpeech";
+import { computeMobileViewport, useIsMobile } from "@/hooks/useIsMobile";
 import type {
   RoomSocketActions,
   RoomSocketState,
@@ -81,8 +82,11 @@ import {
 } from "@/lib/storage";
 import type { RoomSnapshot } from "@/lib/types";
 import "@/styles/immersive-hud.css";
+import { BottomActionsMobile } from "./BottomActionsMobile";
+import { CaptionOverlay } from "./CaptionOverlay";
 import { ImmersiveDrawer } from "./ImmersiveDrawer";
-import { SubtitleBar } from "./SubtitleBar";
+import { MobileDrawer } from "./MobileDrawer";
+import { TopBarMobile } from "./TopBarMobile";
 
 const DiscussionTable3D = dynamic(
   () =>
@@ -145,9 +149,8 @@ export function ImmersiveRoomView({
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>("high");
   const [webglSupported, setWebglSupported] = useState(true);
   const [sceneFailed, setSceneFailed] = useState(false);
-  const [isCompact, setIsCompact] = useState(false);
-  const [isShortViewport, setIsShortViewport] = useState(false);
-  const [isPortraitMobile, setIsPortraitMobile] = useState(false);
+  const { isMobile, isPortraitMobile, isLandscapeMobile, isShortViewport } =
+    useIsMobile();
   const [reducedMotion, setReducedMotion] = useState(false);
   const [rotateHintDismissed, setRotateHintDismissed] = useState(true);
 
@@ -157,6 +160,7 @@ export function ImmersiveRoomView({
   const [focusSpeakerSignal, setFocusSpeakerSignal] = useState(0);
 
   const [activeDrawer, setActiveDrawer] = useState<DrawerTab>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [topicExpanded, setTopicExpanded] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -225,40 +229,39 @@ export function ImmersiveRoomView({
     );
     setFullscreenSupported(canFullscreen);
 
-    const compactMq = window.matchMedia("(max-width: 639px)");
     const motionMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const initialViewport = computeMobileViewport(
+      window.innerWidth,
+      window.innerHeight
+    );
 
-    setGraphicsQuality(loadGraphicsQuality(compactMq.matches));
+    setGraphicsQuality(loadGraphicsQuality(initialViewport.isMobile));
 
-    const syncViewport = () => {
-      const compact = compactMq.matches;
-      setIsCompact(compact);
-      setIsShortViewport(window.innerHeight < 520);
-      setIsPortraitMobile(
-        window.innerWidth < 640 && window.innerHeight > window.innerWidth
-      );
-    };
     const syncMotion = () => setReducedMotion(motionMq.matches);
     const syncFullscreen = () =>
       setIsFullscreen(Boolean(document.fullscreenElement));
 
-    syncViewport();
     syncMotion();
     syncFullscreen();
     setMounted(true);
 
-    compactMq.addEventListener?.("change", syncViewport);
     motionMq.addEventListener?.("change", syncMotion);
-    window.addEventListener("resize", syncViewport);
     document.addEventListener("fullscreenchange", syncFullscreen);
 
     return () => {
-      compactMq.removeEventListener?.("change", syncViewport);
       motionMq.removeEventListener?.("change", syncMotion);
-      window.removeEventListener("resize", syncViewport);
       document.removeEventListener("fullscreenchange", syncFullscreen);
     };
   }, []);
+
+  // Keep desktop and mobile drawer states mutually exclusive across viewport resizes
+  useEffect(() => {
+    if (isMobile) {
+      setActiveDrawer(null);
+    } else {
+      setMobileDrawerOpen(false);
+    }
+  }, [isMobile]);
 
   // Cleanup score toast timers on unmount
   useEffect(() => {
@@ -352,9 +355,15 @@ export function ImmersiveRoomView({
     saveTableViewMode(mode);
   }, []);
 
+  const handleSelectQuality = useCallback((next: GraphicsQuality) => {
+    setGraphicsQuality(next);
+    saveGraphicsQuality(next);
+  }, []);
+
   const handleToggleQuality = useCallback(() => {
     setGraphicsQuality((prev) => {
-      const next: GraphicsQuality = prev === "high" ? "low" : "high";
+      const next: GraphicsQuality =
+        prev === "high" ? "medium" : prev === "medium" ? "low" : "high";
       saveGraphicsQuality(next);
       return next;
     });
@@ -453,13 +462,17 @@ export function ImmersiveRoomView({
 
   // Safe tag insets so projected 3D name tags never collide with floating HUD cards
   const safeInsets = useMemo<TagSafeInsets>(() => {
+    if (isLandscapeMobile) {
+      return { top: 56, bottom: 90, left: 16, right: 16 };
+    }
+    if (isMobile) {
+      return { top: 68, bottom: 118, left: 16, right: 16 };
+    }
     if (isShortViewport) {
       return { top: 118, bottom: 108, left: 32, right: 32 };
     }
-    return isCompact
-      ? { top: 176, bottom: 162, left: 24, right: 24 }
-      : { top: 174, bottom: 166, left: 48, right: 48 };
-  }, [isCompact, isShortViewport]);
+    return { top: 174, bottom: 166, left: 48, right: 48 };
+  }, [isLandscapeMobile, isMobile, isShortViewport]);
 
   const handleExitToDashboard = useCallback(() => {
     if (typeof document !== "undefined" && document.fullscreenElement) {
@@ -489,7 +502,11 @@ export function ImmersiveRoomView({
   const fallback2D = (
     <div
       className={`flex h-full w-full flex-col items-center justify-center overflow-y-auto bg-page px-3 sm:px-6 ${
-        isShortViewport ? "pb-28 pt-28" : "pb-44 pt-44 sm:pb-48 sm:pt-48"
+        isMobile
+          ? "pb-24 pt-16"
+          : isShortViewport
+          ? "pb-28 pt-28"
+          : "pb-44 pt-44 sm:pb-48 sm:pt-48"
       }`}
     >
       <div className="w-full max-w-4xl">
@@ -549,7 +566,7 @@ export function ImmersiveRoomView({
                 aiPaused={llmExhausted}
                 queue={snapshot.queue}
                 youId={you?.id ?? null}
-                isCompact={isCompact}
+                isCompact={isMobile}
                 immersive
                 paused={!showing3D}
                 graphicsQuality={graphicsQuality}
@@ -569,8 +586,250 @@ export function ImmersiveRoomView({
         )}
       </div>
 
-      {/* Transparent floating top HUD: brand left, action pills right, topic + chips top-left, timers top-right */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-30">
+      {/* Mobile overlay (< 768px & mobile landscape): full-bleed 3D with slim top bar, caption, compact bottom actions & slide-in drawer */}
+      {isMobile && (
+        <>
+          <TopBarMobile
+            timerDisplay={formatSeconds(snapshot.timer.remaining_seconds)}
+            turnLimitDisplay={
+              isRunning && showTurnLimit ? turnLimitDisplay : null
+            }
+            isLowTime={isLowTime}
+            isLowTurn={isLowTurn}
+            isLandscape={isLandscapeMobile}
+            connectionDotClass={connectionDotClass}
+            connectionLabel={connectionLabel}
+            drawerOpen={mobileDrawerOpen}
+            queueCount={snapshot.queue.length}
+            onOpenDrawer={() => setMobileDrawerOpen(true)}
+          />
+
+          {/* Compact non-blocking floating toasts below top bar (never squeezes the 3D scene) */}
+          {(state.status === "reconnecting" ||
+            state.serviceStatus.llmState === "exhausted" ||
+            state.serviceStatus.showBackNotice ||
+            (aiSpeech.autoplayBlocked && !aiSpeech.muted) ||
+            Boolean(state.lastError || aiSpeech.voiceNotice || voiceError) ||
+            (isPortraitMobile && !rotateHintDismissed)) && (
+            <div
+              style={{
+                top: "calc(max(0.5rem, env(safe-area-inset-top, 0px)) + 3rem)",
+              }}
+              className="hud-safe-x pointer-events-none absolute inset-x-0 z-30 flex flex-col items-center gap-1.5"
+            >
+              {state.status === "reconnecting" && (
+                <div
+                  role="status"
+                  className="hud-surface-strong pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-[var(--hud-radius-pill)] border-amber-400/50 px-3 py-1.5 text-xs text-amber-100"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 truncate">
+                    <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    <span className="truncate">Reconnecting…</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={actions.reconnectNow}
+                    className="hud-btn-secondary hud-focus inline-flex h-8 shrink-0 items-center gap-1 px-2.5 text-[11px] font-medium"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {(state.serviceStatus.llmState === "exhausted" ||
+                state.serviceStatus.showBackNotice) && (
+                <div className="pointer-events-auto w-full max-w-md">
+                  <RoomServiceStatusBanner
+                    serviceStatus={state.serviceStatus}
+                    canModerate={canModerate}
+                    disabled={isDisconnected}
+                    onContinueWithoutAi={actions.continueWithoutAi}
+                    onEndSession={actions.endGd}
+                    onDismissBackNotice={actions.dismissBackNotice}
+                  />
+                </div>
+              )}
+
+              {aiSpeech.autoplayBlocked && !aiSpeech.muted && (
+                <div className="hud-surface-strong pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-[var(--hud-radius-pill)] px-3 py-1.5 text-xs text-[var(--hud-text)]">
+                  <span className="flex min-w-0 items-center gap-1.5 truncate">
+                    <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#93C5FD]" />
+                    <span className="truncate">Tap to enable AI voices</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={aiSpeech.enableAudio}
+                    className="hud-btn-primary hud-focus h-8 shrink-0 px-2.5 text-[11px] font-semibold"
+                  >
+                    Enable
+                  </button>
+                </div>
+              )}
+
+              {(state.lastError || aiSpeech.voiceNotice || voiceError) && (
+                <div
+                  role={voiceRateLimited ? "status" : "alert"}
+                  className={`hud-surface-strong pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-[var(--hud-radius-pill)] px-3 py-1 text-xs ${
+                    voiceRateLimited && !state.lastError && !aiSpeech.voiceNotice
+                      ? "border-amber-400/60 text-amber-100"
+                      : "border-[var(--hud-danger-border)] bg-[var(--hud-danger-bg)] text-[var(--hud-danger-text)]"
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {voiceRateLimited && !state.lastError ? (
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    ) : (
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#FCA5A5]" />
+                    )}
+                    <span className="truncate">
+                      {state.lastError?.message ??
+                        aiSpeech.voiceNotice ??
+                        voiceError}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (state.lastError) actions.clearError();
+                      if (aiSpeech.voiceNotice) aiSpeech.clearVoiceNotice();
+                      if (voiceError) clearVoiceError();
+                    }}
+                    aria-label="Dismiss notice"
+                    className="hud-focus inline-flex h-8 w-8 shrink-0 items-center justify-center rounded hover:bg-white/10"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* One-time dismissible portrait rotate hint toast (persisted in localStorage) */}
+              {isPortraitMobile && !rotateHintDismissed && (
+                <div
+                  role="status"
+                  className="hud-pill pointer-events-auto inline-flex max-w-full items-center gap-2 py-0.5 pl-3 pr-1 text-[11px] text-[var(--hud-text)]"
+                >
+                  <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#93C5FD]" />
+                  <span className="truncate">
+                    Rotate phone for a wider view
+                  </span>
+                  <button
+                    type="button"
+                    onClick={dismissRotateHint}
+                    aria-label="Dismiss rotate hint"
+                    className="hud-focus inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] text-[var(--hud-text-muted)] hover:bg-white/10 hover:text-[var(--hud-text)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Mobile bottom overlay: compact 1-2 line caption + icon-first actions */}
+          <div className="hud-safe-bottom hud-safe-x pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center gap-1.5">
+            {isRunning && (
+              <CaptionOverlay
+                compact
+                activeSpeech={aiSpeech.activeSpeech}
+                getPlaybackProgress={aiSpeech.getPlaybackProgress}
+                userVoiceState={userVoiceSubtitle}
+                userName={you?.name ?? null}
+                transcript={snapshot.transcript}
+                welcomeCount={state.welcomeCount}
+                aiMuted={aiSpeech.muted}
+                reducedMotion={reducedMotion}
+              />
+            )}
+
+            <BottomActionsMobile
+              roomCode={roomCode}
+              isLobby={isLobby}
+              isRunning={isRunning}
+              isLandscape={isLandscapeMobile}
+              you={you}
+              canModerate={canModerate}
+              isDisconnected={isDisconnected}
+              isMyTurn={isMyTurn}
+              isHandRaised={isHandRaised}
+              myQueueIndex={myQueueIndex}
+              currentSpeaker={snapshot.current_speaker}
+              recording={recording}
+              recordingSeconds={recordingSeconds}
+              transcribing={transcribing}
+              textMode={textMode}
+              draftText={draftText}
+              maxTurnChars={MAX_TURN_CHARS}
+              copiedLink={copiedLink}
+              onCopyJoinLink={() => void copyJoinLink()}
+              onStartGd={actions.startGd}
+              onRaiseHand={actions.raiseHand}
+              onLowerHand={() => actions.lowerHand()}
+              onYieldTurn={actions.yieldTurn}
+              onStartRecording={() => void startRecording()}
+              onStopAndSubmitRecording={stopAndSubmitRecording}
+              onToggleTextMode={() => setTextMode((v) => !v)}
+              onCloseTextMode={() => setTextMode(false)}
+              onDraftTextChange={setDraftText}
+              onTextFormSubmit={handleTextFormSubmit}
+              onTextKeyDown={handleTextKeyDown}
+              onSkipSpeaker={actions.skipSpeaker}
+            />
+          </div>
+
+          <MobileDrawer
+            open={mobileDrawerOpen}
+            onClose={() => setMobileDrawerOpen(false)}
+            roomCode={roomCode}
+            state={state}
+            snapshot={snapshot}
+            actions={actions}
+            you={you}
+            roleLabel={you ? getRoleLabel(you.role, you.can_moderate) : null}
+            canModerate={canModerate}
+            isDisconnected={isDisconnected}
+            isLobby={isLobby}
+            isRunning={isRunning}
+            showTurnLimit={showTurnLimit}
+            turnLimitDisplay={turnLimitDisplay}
+            isLowTurn={isLowTurn}
+            isLowTime={isLowTime}
+            showing3D={showing3D}
+            canRender3D={canRender3D}
+            hasActiveSpeaker={hasActiveSpeaker}
+            graphicsQuality={graphicsQuality}
+            aiMuted={aiSpeech.muted}
+            fullscreenSupported={fullscreenSupported}
+            isFullscreen={isFullscreen}
+            textMode={textMode}
+            copiedCode={copiedCode}
+            copiedLink={copiedLink}
+            confirmEnd={confirmEnd}
+            onCopyCode={() => void copyCode()}
+            onCopyJoinLink={() => void copyJoinLink()}
+            onSelectTableView={handleSelectTableView}
+            onResetCamera={() => setResetCameraSignal((n) => n + 1)}
+            onFocusSpeaker={() => setFocusSpeakerSignal((n) => n + 1)}
+            onSelectQuality={handleSelectQuality}
+            onToggleAiMute={aiSpeech.toggleMute}
+            onToggleFullscreen={() => void toggleFullscreen()}
+            onToggleTextMode={() => setTextMode((v) => !v)}
+            onExitToDashboard={handleExitToDashboard}
+            onRequestConfirmEnd={() => setConfirmEnd(true)}
+            onCancelConfirmEnd={() => setConfirmEnd(false)}
+            onConfirmEndGd={() => {
+              setConfirmEnd(false);
+              actions.endGd();
+            }}
+          />
+        </>
+      )}
+
+      {/* Desktop HUD (>= 768px): preserved exactly as before */}
+      {!isMobile && (
+        <>
+          {/* Transparent floating top HUD: brand left, action pills right, topic + chips top-left, timers top-right */}
+          <header className="pointer-events-none absolute inset-x-0 top-0 z-30 hidden md:block">
         {/* Top bar: fully transparent background, only floating pills capture pointer events */}
         <div
           className={`flex items-center justify-between gap-2 px-3 sm:px-5 ${
@@ -885,7 +1144,9 @@ export function ImmersiveRoomView({
                     aria-pressed={graphicsQuality === "high"}
                     title={
                       graphicsQuality === "high"
-                        ? "Graphics quality: High (shadows & blur on). Click to switch to Low."
+                        ? "Graphics quality: High (shadows & blur on). Click to switch to Med."
+                        : graphicsQuality === "medium"
+                        ? "Graphics quality: Med (balanced resolution, blur on). Click to switch to Low."
                         : "Graphics quality: Low (shadows & blur off, solid HUD). Click to switch to High."
                     }
                     className="hud-chip hud-chip-interactive hud-focus pointer-events-auto inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium text-[var(--hud-text)]"
@@ -898,7 +1159,11 @@ export function ImmersiveRoomView({
                       Quality:
                     </span>
                     <span className="font-semibold text-[var(--hud-text)]">
-                      {graphicsQuality === "high" ? "High" : "Low"}
+                      {graphicsQuality === "high"
+                        ? "High"
+                        : graphicsQuality === "medium"
+                        ? "Med"
+                        : "Low"}
                     </span>
                   </button>
                 </>
@@ -976,13 +1241,12 @@ export function ImmersiveRoomView({
               )}
             </div>
 
-            {/* Compact floating notices (reconnecting, usage limits, autoplay, errors, rotate hint) */}
+            {/* Compact floating notices (reconnecting, usage limits, autoplay, errors) */}
             {(state.status === "reconnecting" ||
               state.serviceStatus.llmState === "exhausted" ||
               state.serviceStatus.showBackNotice ||
               (aiSpeech.autoplayBlocked && !aiSpeech.muted) ||
-              Boolean(state.lastError || aiSpeech.voiceNotice || voiceError) ||
-              (isPortraitMobile && !rotateHintDismissed)) && (
+              Boolean(state.lastError || aiSpeech.voiceNotice || voiceError)) && (
               <div className="pointer-events-auto mt-2 space-y-1.5">
                 {state.status === "reconnecting" && (
                   <div
@@ -1064,23 +1328,6 @@ export function ImmersiveRoomView({
                     </button>
                   </div>
                 )}
-
-                {isPortraitMobile && !rotateHintDismissed && (
-                  <div className="hud-surface-strong flex items-center justify-between gap-2 rounded-[var(--hud-radius-pill)] px-3 py-1.5 text-xs text-[var(--hud-text)]">
-                    <span className="flex items-center gap-1.5">
-                      <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#93C5FD]" />
-                      Rotate your phone for a better view
-                    </span>
-                    <button
-                      type="button"
-                      onClick={dismissRotateHint}
-                      aria-label="Dismiss rotate hint"
-                      className="hud-focus rounded p-1 text-[var(--hud-text-muted)] hover:text-[var(--hud-text)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -1088,10 +1335,10 @@ export function ImmersiveRoomView({
       </header>
 
       {/* Bottom HUD stack: Subtitle bar, optional text composer, and translucent control bar */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2 px-3 pb-3 sm:px-5 sm:pb-4">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 hidden flex-col items-center gap-2 px-3 pb-3 sm:px-5 sm:pb-4 md:flex">
         {/* Live subtitle bar (running state) */}
         {isRunning && (
-          <SubtitleBar
+          <CaptionOverlay
             activeSpeech={aiSpeech.activeSpeech}
             getPlaybackProgress={aiSpeech.getPlaybackProgress}
             userVoiceState={userVoiceSubtitle}
@@ -1447,6 +1694,8 @@ export function ImmersiveRoomView({
             onAdjustScore={actions.adjustScore}
           />
         </ImmersiveDrawer>
+      )}
+        </>
       )}
     </div>
   );

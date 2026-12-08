@@ -100,7 +100,8 @@ export function RoundTable({
 
   const handleToggleQuality = useCallback(() => {
     setGraphicsQuality((prev) => {
-      const next: GraphicsQuality = prev === "high" ? "low" : "high";
+      const next: GraphicsQuality =
+        prev === "high" ? "medium" : prev === "medium" ? "low" : "high";
       saveGraphicsQuality(next);
       return next;
     });
@@ -188,14 +189,26 @@ export function RoundTable({
                 type="button"
                 onClick={handleToggleQuality}
                 aria-pressed={graphicsQuality === "high"}
-                title={`Graphics quality: ${graphicsQuality === "high" ? "High" : "Low"}`}
+                title={`Graphics quality: ${
+                  graphicsQuality === "high"
+                    ? "High"
+                    : graphicsQuality === "medium"
+                    ? "Med"
+                    : "Low"
+                }`}
                 className="ui-focus inline-flex min-h-[28px] items-center gap-1 rounded-chip border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:border-line-strong hover:text-ink"
               >
                 <SlidersHorizontal
                   className="h-3 w-3 shrink-0"
                   strokeWidth={1.75}
                 />
-                <span>{graphicsQuality === "high" ? "High" : "Low"}</span>
+                <span>
+                  {graphicsQuality === "high"
+                    ? "High"
+                    : graphicsQuality === "medium"
+                    ? "Med"
+                    : "Low"}
+                </span>
               </button>
             </div>
           )}

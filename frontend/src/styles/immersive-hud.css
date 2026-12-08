@@ -260,6 +260,25 @@
   --shadow-popover: var(--hud-shadow);
 }
 
+.immersive-hud-root .hud-drawer-left {
+  border-left: none;
+  border-right: 1px solid var(--hud-border);
+}
+
+/* Safe-area inset helpers for notched phones & mobile browser chrome */
+.immersive-hud-root .hud-safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+}
+
+.immersive-hud-root .hud-safe-bottom {
+  padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
+}
+
+.immersive-hud-root .hud-safe-x {
+  padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+}
+
 /* Solid high-contrast fallback: Quality = Low */
 .immersive-hud-root[data-hud-solid="true"] {
   --hud-bg: rgba(15, 23, 42, 0.95);

@@ -8,7 +8,7 @@ import { formatSeconds } from "@/lib/format";
 import { revealSubtitleText } from "@/lib/subtitles";
 import type { TranscriptEntry } from "@/lib/types";
 
-interface SubtitleBarProps {
+export interface SubtitleBarProps {
   activeSpeech: ActiveAiSpeech | null;
   getPlaybackProgress: () => number | null;
   userVoiceState: UserVoiceSubtitleState | null;
@@ -17,6 +17,8 @@ interface SubtitleBarProps {
   welcomeCount: number;
   aiMuted: boolean;
   reducedMotion: boolean;
+  /** Compact 1-2 line presentation for mobile overlay. */
+  compact?: boolean;
 }
 
 interface DisplayedSubtitle {
@@ -42,6 +44,7 @@ export function SubtitleBar({
   welcomeCount,
   aiMuted,
   reducedMotion,
+  compact = false,
 }: SubtitleBarProps) {
   const [displayed, setDisplayed] = useState<DisplayedSubtitle | null>(null);
   const [visibleText, setVisibleText] = useState("");
@@ -234,14 +237,18 @@ export function SubtitleBar({
       role="status"
       aria-live="polite"
       aria-atomic="false"
-      className={`hud-surface-strong pointer-events-none mx-auto w-full max-w-[720px] rounded-[var(--hud-radius-card)] px-3.5 py-2.5 text-left transition-opacity duration-200 motion-reduce:transition-none sm:px-4 sm:py-3 ${
-        fadingOut ? "opacity-0" : "opacity-100"
-      }`}
+      className={`hud-surface-strong pointer-events-none mx-auto w-full rounded-[var(--hud-radius-card)] text-left transition-opacity duration-200 motion-reduce:transition-none ${
+        compact
+          ? "max-w-[540px] px-2.5 py-1.5"
+          : "max-w-[720px] px-3.5 py-2.5 sm:px-4 sm:py-3"
+      } ${fadingOut ? "opacity-0" : "opacity-100"}`}
     >
-      <div className="flex items-start gap-2.5">
+      <div className={`flex items-start ${compact ? "gap-2" : "gap-2.5"}`}>
         <span
           aria-hidden="true"
-          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border ${
+          className={`mt-0.5 flex shrink-0 items-center justify-center rounded-[7px] border ${
+            compact ? "h-5 w-5" : "h-6 w-6"
+          } ${
             displayed.mode === "user-recording"
               ? "border-[var(--hud-danger-border)] bg-[var(--hud-danger-bg)] text-white"
               : displayed.isAi
@@ -251,17 +258,31 @@ export function SubtitleBar({
         >
           {displayed.mode === "user-transcribing" ? (
             <Loader2
-              className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+              className={`${
+                compact ? "h-3 w-3" : "h-3.5 w-3.5"
+              } animate-spin motion-reduce:animate-none`}
               strokeWidth={2}
             />
           ) : displayed.isAi ? (
-            <Volume2 className="h-3.5 w-3.5" strokeWidth={2} />
+            <Volume2
+              className={compact ? "h-3 w-3" : "h-3.5 w-3.5"}
+              strokeWidth={2}
+            />
           ) : (
-            <Mic className="h-3.5 w-3.5" strokeWidth={2} />
+            <Mic
+              className={compact ? "h-3 w-3" : "h-3.5 w-3.5"}
+              strokeWidth={2}
+            />
           )}
         </span>
 
-        <div className="min-w-0 flex-1 line-clamp-3 text-xs leading-relaxed sm:text-sm">
+        <div
+          className={`min-w-0 flex-1 ${
+            compact
+              ? "line-clamp-2 text-[12px] leading-snug"
+              : "line-clamp-3 text-xs leading-relaxed sm:text-sm"
+          }`}
+        >
           <span className="mr-1.5 font-semibold text-[var(--hud-text)]">
             {displayed.speakerName}:
           </span>
@@ -270,7 +291,7 @@ export function SubtitleBar({
           </span>
           {displayed.mode === "user-recording" &&
             displayed.recordingSeconds !== undefined && (
-              <span className="ml-2 inline-block rounded-[6px] border border-[var(--hud-danger-border)] bg-[var(--hud-danger-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--hud-danger-text)]">
+              <span className="ml-1.5 inline-block rounded-[6px] border border-[var(--hud-danger-border)] bg-[var(--hud-danger-bg)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--hud-danger-text)]">
                 {formatSeconds(displayed.recordingSeconds)}
               </span>
             )}
