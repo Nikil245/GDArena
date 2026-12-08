@@ -7,7 +7,6 @@ import {
   Check,
   Clock,
   Copy,
-  Crosshair,
   Hand,
   Keyboard,
   LayoutDashboard,
@@ -17,7 +16,6 @@ import {
   MessageSquareText,
   Minimize2,
   Play,
-  RotateCcw,
   Shield,
   SlidersHorizontal,
   Square,
@@ -61,7 +59,6 @@ export interface MobileDrawerProps {
   isLowTime: boolean;
   showing3D: boolean;
   canRender3D: boolean;
-  hasActiveSpeaker: boolean;
   graphicsQuality: GraphicsQuality;
   aiMuted: boolean;
   fullscreenSupported: boolean;
@@ -73,8 +70,6 @@ export interface MobileDrawerProps {
   onCopyCode: () => void;
   onCopyJoinLink: () => void;
   onSelectTableView: (mode: TableViewMode) => void;
-  onResetCamera: () => void;
-  onFocusSpeaker: () => void;
   onSelectQuality: (quality: GraphicsQuality) => void;
   onToggleAiMute: () => void;
   onToggleFullscreen: () => void;
@@ -121,7 +116,6 @@ export function MobileDrawer({
   isLowTime,
   showing3D,
   canRender3D,
-  hasActiveSpeaker,
   graphicsQuality,
   aiMuted,
   fullscreenSupported,
@@ -133,8 +127,6 @@ export function MobileDrawer({
   onCopyCode,
   onCopyJoinLink,
   onSelectTableView,
-  onResetCamera,
-  onFocusSpeaker,
   onSelectQuality,
   onToggleAiMute,
   onToggleFullscreen,
@@ -535,9 +527,9 @@ export function MobileDrawer({
                 </div>
               </section>
 
-              {/* Section 4: View & Camera */}
+              {/* Section 4: View Controls */}
               <section className="space-y-2">
-                <h3 className="hud-label">View &amp; Camera</h3>
+                <h3 className="hud-label">View Controls</h3>
                 <div className="hud-tile space-y-2.5 p-3">
                   {/* 3D / 2D Segmented Toggle */}
                   <div
@@ -573,35 +565,6 @@ export function MobileDrawer({
                       <span>2D Table</span>
                     </button>
                   </div>
-
-                  {showing3D && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onResetCamera();
-                          onClose();
-                        }}
-                        className="hud-btn-secondary hud-focus inline-flex h-10 items-center justify-center gap-1.5 px-2.5 text-xs font-medium"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                        <span>Reset view</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onFocusSpeaker();
-                          onClose();
-                        }}
-                        disabled={!hasActiveSpeaker}
-                        className="hud-btn-secondary hud-focus inline-flex h-10 items-center justify-center gap-1.5 px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
-                      >
-                        <Crosshair className="h-3.5 w-3.5 shrink-0" />
-                        <span>Focus speaker</span>
-                      </button>
-                    </div>
-                  )}
 
                   {/* Quality Selector: Low / Med / High */}
                   {showing3D && (
