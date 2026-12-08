@@ -747,6 +747,8 @@ export function ImmersiveRoomView({
               isLobby={isLobby}
               isRunning={isRunning}
               isLandscape={isLandscapeMobile}
+              showing3D={showing3D}
+              hasActiveSpeaker={hasActiveSpeaker}
               you={you}
               canModerate={canModerate}
               isDisconnected={isDisconnected}
@@ -774,6 +776,8 @@ export function ImmersiveRoomView({
               onTextFormSubmit={handleTextFormSubmit}
               onTextKeyDown={handleTextKeyDown}
               onSkipSpeaker={actions.skipSpeaker}
+              onResetCamera={() => setResetCameraSignal((n) => n + 1)}
+              onFocusSpeaker={() => setFocusSpeakerSignal((n) => n + 1)}
             />
           </div>
 
@@ -796,7 +800,6 @@ export function ImmersiveRoomView({
             isLowTime={isLowTime}
             showing3D={showing3D}
             canRender3D={canRender3D}
-            hasActiveSpeaker={hasActiveSpeaker}
             graphicsQuality={graphicsQuality}
             aiMuted={aiSpeech.muted}
             fullscreenSupported={fullscreenSupported}
@@ -808,8 +811,6 @@ export function ImmersiveRoomView({
             onCopyCode={() => void copyCode()}
             onCopyJoinLink={() => void copyJoinLink()}
             onSelectTableView={handleSelectTableView}
-            onResetCamera={() => setResetCameraSignal((n) => n + 1)}
-            onFocusSpeaker={() => setFocusSpeakerSignal((n) => n + 1)}
             onSelectQuality={handleSelectQuality}
             onToggleAiMute={aiSpeech.toggleMute}
             onToggleFullscreen={() => void toggleFullscreen()}
