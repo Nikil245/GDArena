@@ -18,12 +18,23 @@ import type { Participant, RoomStatus, TranscriptEntry } from "@/lib/types";
 interface QueuedSpeechItem {
   turnId: number;
   participantId: number;
+  speakerName: string;
   text: string;
   audioUrl: string | null;
+  audioDurationSeconds: number | null;
   personaKey: string | null;
   receivedPerf: number;
   preloadedBlobUrl: string | null;
   preloadPromise: Promise<string | null> | null;
+}
+
+export interface ActiveAiSpeech {
+  turnId: number;
+  participantId: number;
+  speakerName: string;
+  text: string;
+  startedAtMs: number;
+  durationSeconds: number | null;
 }
 
 export interface UseAiSpeechOptions {
@@ -46,6 +57,8 @@ export interface UseAiSpeechResult {
   voiceNotice: string | null;
   clearVoiceNotice: () => void;
   aiSpeakingParticipantId: number | null;
+  activeSpeech: ActiveAiSpeech | null;
+  getPlaybackProgress: () => number | null;
 }
 
 function revokeItemBlob(item: QueuedSpeechItem): void {
@@ -71,6 +84,9 @@ export function useAiSpeech({
   const [aiSpeakingParticipantId, setAiSpeakingParticipantId] = useState<
     number | null
   >(null);
+  const [activeSpeech, setActiveSpeech] = useState<ActiveAiSpeech | null>(null);
+  const activeSpeechRef = useRef<ActiveAiSpeech | null>(null);
+  activeSpeechRef.current = activeSpeech;
 
   const queueRef = useRef<QueuedSpeechItem[]>([]);
   const playingRef = useRef(false);
@@ -111,6 +127,7 @@ export function useAiSpeech({
     }
     const audio = activeAudioRef.current;
     if (audio) {
+      audio.onloadedmetadata = null;
       audio.onplaying = null;
       audio.onended = null;
       audio.onerror = null;
@@ -140,6 +157,7 @@ export function useAiSpeech({
     playingRef.current = false;
     setTestingVoice(false);
     setAiSpeakingParticipantId(null);
+    setActiveSpeech(null);
   }, [disconnectAiAnalyser]);
 
   // Load browser speechSynthesis voices asynchronously (fallback only)
@@ -186,11 +204,24 @@ export function useAiSpeech({
     utterance.rate = rate;
     utterance.onstart = () => {
       setAiSpeakingParticipantId(item.participantId);
+      const wordCount = item.text.trim().split(/\s+/).filter(Boolean).length;
+      const estimatedSeconds =
+        item.audioDurationSeconds ??
+        (wordCount > 0 ? Math.max(2, wordCount / (2.5 * (rate || 1))) : null);
+      setActiveSpeech({
+        turnId: item.turnId,
+        participantId: item.participantId,
+        speakerName: item.speakerName,
+        text: item.text,
+        startedAtMs: Date.now(),
+        durationSeconds: estimatedSeconds,
+      });
     };
     utterance.onend = () => {
       lastAudioEndedPerfRef.current = performance.now();
       playingRef.current = false;
       setAiSpeakingParticipantId(null);
+      setActiveSpeech(null);
       onPlaybackEndedRef.current?.(item.turnId);
       playNextRef.current();
     };
@@ -199,6 +230,7 @@ export function useAiSpeech({
       lastAudioEndedPerfRef.current = performance.now();
       playingRef.current = false;
       setAiSpeakingParticipantId(null);
+      setActiveSpeech(null);
       onPlaybackEndedRef.current?.(item.turnId);
       playNextRef.current();
     };
@@ -297,10 +329,34 @@ export function useAiSpeech({
         lastAudioEndedPerfRef.current = performance.now();
         playingRef.current = false;
         setAiSpeakingParticipantId(null);
+        setActiveSpeech(null);
         if (reportEnd) {
           onPlaybackEndedRef.current?.(nextItem.turnId);
         }
         playNextRef.current();
+      };
+
+      const resolveDuration = (): number | null => {
+        if (
+          Number.isFinite(audio.duration) &&
+          audio.duration > 0 &&
+          audio.duration !== Number.POSITIVE_INFINITY
+        ) {
+          return audio.duration;
+        }
+        return nextItem.audioDurationSeconds;
+      };
+
+      audio.onloadedmetadata = () => {
+        if (activeAudioRef.current !== audio) return;
+        const dur = resolveDuration();
+        if (dur !== null) {
+          setActiveSpeech((prev) =>
+            prev && prev.turnId === nextItem.turnId
+              ? { ...prev, durationSeconds: dur }
+              : prev
+          );
+        }
       };
 
       audio.onplaying = () => {
@@ -318,6 +374,14 @@ export function useAiSpeech({
         );
         setAutoplayBlocked(false);
         setAiSpeakingParticipantId(nextItem.participantId);
+        setActiveSpeech({
+          turnId: nextItem.turnId,
+          participantId: nextItem.participantId,
+          speakerName: nextItem.speakerName,
+          text: nextItem.text,
+          startedAtMs: Date.now(),
+          durationSeconds: resolveDuration(),
+        });
       };
       audio.onended = () => finishAndAdvance(false, true);
       audio.onerror = () => {
@@ -422,8 +486,15 @@ export function useAiSpeech({
       const item: QueuedSpeechItem = {
         turnId: entry.turn_id,
         participantId: entry.participant_id,
+        speakerName: entry.name,
         text: entry.text,
         audioUrl: entry.audio_url,
+        audioDurationSeconds:
+          typeof entry.audio_duration_seconds === "number" &&
+          Number.isFinite(entry.audio_duration_seconds) &&
+          entry.audio_duration_seconds > 0
+            ? entry.audio_duration_seconds
+            : null,
         personaKey: member?.persona?.key ?? null,
         receivedPerf,
         preloadedBlobUrl: null,
@@ -543,6 +614,24 @@ export function useAiSpeech({
     setVoiceNotice(null);
   }, []);
 
+  const getPlaybackProgress = useCallback((): number | null => {
+    const audio = activeAudioRef.current;
+    if (
+      audio &&
+      Number.isFinite(audio.duration) &&
+      audio.duration > 0 &&
+      audio.duration !== Number.POSITIVE_INFINITY
+    ) {
+      return Math.max(0, Math.min(1, audio.currentTime / audio.duration));
+    }
+    const current = activeSpeechRef.current;
+    if (current && current.durationSeconds && current.durationSeconds > 0) {
+      const elapsedSec = (Date.now() - current.startedAtMs) / 1000;
+      return Math.max(0, Math.min(1, elapsedSec / current.durationSeconds));
+    }
+    return null;
+  }, []);
+
   return {
     muted,
     toggleMute,
@@ -553,5 +642,7 @@ export function useAiSpeech({
     voiceNotice,
     clearVoiceNotice,
     aiSpeakingParticipantId,
+    activeSpeech,
+    getPlaybackProgress,
   };
 }

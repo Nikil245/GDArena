@@ -2,9 +2,11 @@ import * as THREE from "three";
 
 export interface SceneGeometries {
   chairSeat: THREE.BoxGeometry;
+  chairApron: THREE.BoxGeometry;
   chairBack: THREE.BoxGeometry;
   modChairBack: THREE.BoxGeometry;
   chairLeg: THREE.CylinderGeometry;
+  chairStile: THREE.BoxGeometry;
   chairSpine: THREE.BoxGeometry;
   floorRing: THREE.RingGeometry;
   torso: THREE.CylinderGeometry;
@@ -38,9 +40,23 @@ export interface SceneGeometries {
 export interface StaticSceneMaterials {
   floor: THREE.MeshStandardMaterial;
   rug: THREE.MeshStandardMaterial;
+  warmWoodFloor: THREE.MeshStandardMaterial;
+  warmRug: THREE.MeshStandardMaterial;
+  warmTableTop: THREE.MeshStandardMaterial;
+  wallWood: THREE.MeshStandardMaterial;
+  wallTrim: THREE.MeshStandardMaterial;
+  ceiling: THREE.MeshStandardMaterial;
+  windowFrame: THREE.MeshStandardMaterial;
+  windowPane: THREE.MeshStandardMaterial;
+  cabinetWood: THREE.MeshStandardMaterial;
+  lampBrass: THREE.MeshStandardMaterial;
+  lampShade: THREE.MeshStandardMaterial;
+  bookAccentA: THREE.MeshStandardMaterial;
+  bookAccentB: THREE.MeshStandardMaterial;
   tableTop: THREE.MeshStandardMaterial;
   tableFrame: THREE.MeshStandardMaterial;
   chairFrame: THREE.MeshStandardMaterial;
+  chairWood: THREE.MeshStandardMaterial;
   chairCushion: THREE.MeshStandardMaterial;
   modChairCushion: THREE.MeshStandardMaterial;
   modDeskTop: THREE.MeshStandardMaterial;
@@ -62,11 +78,17 @@ export interface SceneAssets {
 
 export function createSceneAssets(): SceneAssets {
   const geometries: SceneGeometries = {
-    chairSeat: new THREE.BoxGeometry(0.42, 0.05, 0.4),
-    chairBack: new THREE.BoxGeometry(0.38, 0.36, 0.045),
-    modChairBack: new THREE.BoxGeometry(0.42, 0.44, 0.05),
-    chairLeg: new THREE.CylinderGeometry(0.018, 0.016, 0.42, 8),
-    chairSpine: new THREE.BoxGeometry(0.04, 0.28, 0.025),
+    // Real-world conference chair proportions (width 0.44m, depth 0.42m, cushion 0.045m)
+    chairSeat: new THREE.BoxGeometry(0.44, 0.045, 0.42),
+    chairApron: new THREE.BoxGeometry(0.4, 0.032, 0.38),
+    // Refined upholstered lumbar/upper backrest (top reaches ~0.90m, no oversized dark slab)
+    chairBack: new THREE.BoxGeometry(0.41, 0.31, 0.038),
+    modChairBack: new THREE.BoxGeometry(0.43, 0.35, 0.04),
+    // Unit-height tapered wooden leg scaled dynamically to exact seatHeight
+    chairLeg: new THREE.CylinderGeometry(0.019, 0.013, 1.0, 10),
+    // Slim vertical wooden backrest uprights (left & right stiles)
+    chairStile: new THREE.BoxGeometry(0.026, 0.38, 0.024),
+    chairSpine: new THREE.BoxGeometry(0.042, 0.28, 0.024),
     floorRing: new THREE.RingGeometry(0.42, 0.52, 32),
 
     torso: new THREE.CylinderGeometry(0.16, 0.145, 0.42, 12),
@@ -120,6 +142,75 @@ export function createSceneAssets(): SceneAssets {
       roughness: 0.96,
       metalness: 0.0,
     }),
+    warmWoodFloor: new THREE.MeshStandardMaterial({
+      color: "#8D633E",
+      roughness: 0.86,
+      metalness: 0.04,
+    }),
+    warmRug: new THREE.MeshStandardMaterial({
+      color: "#765031",
+      roughness: 0.95,
+      metalness: 0.0,
+    }),
+    warmTableTop: new THREE.MeshStandardMaterial({
+      color: "#D8C4A8",
+      roughness: 0.72,
+      metalness: 0.04,
+    }),
+    wallWood: new THREE.MeshStandardMaterial({
+      color: "#5C4736",
+      roughness: 0.9,
+      metalness: 0.02,
+    }),
+    wallTrim: new THREE.MeshStandardMaterial({
+      color: "#433326",
+      roughness: 0.86,
+      metalness: 0.04,
+    }),
+    ceiling: new THREE.MeshStandardMaterial({
+      color: "#463B31",
+      roughness: 0.96,
+      metalness: 0.0,
+    }),
+    windowFrame: new THREE.MeshStandardMaterial({
+      color: "#222831",
+      roughness: 0.65,
+      metalness: 0.18,
+    }),
+    windowPane: new THREE.MeshStandardMaterial({
+      color: "#C4DCF2",
+      emissive: "#A7CBEB",
+      emissiveIntensity: 0.55,
+      roughness: 0.35,
+      metalness: 0.05,
+    }),
+    cabinetWood: new THREE.MeshStandardMaterial({
+      color: "#4B3829",
+      roughness: 0.82,
+      metalness: 0.05,
+    }),
+    lampBrass: new THREE.MeshStandardMaterial({
+      color: "#8C6F47",
+      roughness: 0.45,
+      metalness: 0.5,
+    }),
+    lampShade: new THREE.MeshStandardMaterial({
+      color: "#FFF2D6",
+      emissive: "#FFDCA0",
+      emissiveIntensity: 0.85,
+      roughness: 0.6,
+      metalness: 0.0,
+    }),
+    bookAccentA: new THREE.MeshStandardMaterial({
+      color: "#1E3A8A",
+      roughness: 0.85,
+      metalness: 0.02,
+    }),
+    bookAccentB: new THREE.MeshStandardMaterial({
+      color: "#7C2D12",
+      roughness: 0.85,
+      metalness: 0.02,
+    }),
     tableTop: new THREE.MeshStandardMaterial({
       color: "#C9B59C",
       roughness: 0.78,
@@ -135,15 +226,22 @@ export function createSceneAssets(): SceneAssets {
       roughness: 0.72,
       metalness: 0.15,
     }),
+    // Warm walnut wood frame/legs that contrast cleanly with floor & fabric upholstery
+    chairWood: new THREE.MeshStandardMaterial({
+      color: "#4A3423",
+      roughness: 0.76,
+      metalness: 0.04,
+    }),
+    // Soft slate-blue upholstered fabric clearly visible against warm wood floor & room
     chairCushion: new THREE.MeshStandardMaterial({
-      color: "#334155",
-      roughness: 0.88,
-      metalness: 0.02,
+      color: "#5A7188",
+      roughness: 0.9,
+      metalness: 0.0,
     }),
     modChairCushion: new THREE.MeshStandardMaterial({
-      color: "#1E293B",
-      roughness: 0.85,
-      metalness: 0.04,
+      color: "#3F536B",
+      roughness: 0.88,
+      metalness: 0.0,
     }),
     modDeskTop: new THREE.MeshStandardMaterial({
       color: "#B8A287",
