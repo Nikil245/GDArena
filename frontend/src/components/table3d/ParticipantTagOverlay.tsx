@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
 import type { Participant } from "@/lib/types";
 
@@ -74,7 +74,7 @@ export interface ParticipantTagOverlayProps {
   immersive?: boolean;
 }
 
-export function ParticipantTagOverlay({
+export const ParticipantTagOverlay = memo(function ParticipantTagOverlay({
   tags,
   tagElementsRef,
   immersive = false,
@@ -188,5 +188,5 @@ export function ParticipantTagOverlay({
       })}
     </div>
   );
-}
+});
 

@@ -369,6 +369,13 @@ export function ImmersiveRoomView({
     });
   }, []);
 
+  const handleAutoDowngradeQuality = useCallback(() => {
+    setGraphicsQuality((prev) => {
+      if (prev === "low") return prev;
+      return prev === "high" ? "medium" : "low";
+    });
+  }, []);
+
   const handleSceneFailure = useCallback(() => {
     setSceneFailed(true);
   }, []);
@@ -576,6 +583,7 @@ export function ImmersiveRoomView({
                 safeInsets={safeInsets}
                 scoreToasts={scoreToasts}
                 onWebGLFailure={handleSceneFailure}
+                onAutoDowngradeQuality={handleAutoDowngradeQuality}
               />
             </Table3DErrorBoundary>
           </div>

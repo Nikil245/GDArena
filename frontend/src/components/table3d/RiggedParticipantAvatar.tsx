@@ -2,6 +2,7 @@
 
 import {
   Component,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -26,6 +27,7 @@ import {
   type SeatingConfig,
 } from "@/config/seating";
 import { getParticipantAppearance } from "@/lib/avatar";
+import type { GraphicsQuality } from "@/lib/storage";
 import type { Participant } from "@/lib/types";
 import type { Vec3 } from "./layout";
 import type { TagAnchor, TagAnchorMap } from "./ParticipantTagOverlay";
@@ -50,7 +52,7 @@ export interface EmptySeatAnchorProps {
  * Lightweight invisible anchor for unoccupied lobby chairs so "Open seat" / "AI slot"
  * DOM tags project cleanly above empty chairs without mounting any blocky avatar.
  */
-export function EmptySeatAnchor({
+export const EmptySeatAnchor = memo(function EmptySeatAnchor({
   tagKey,
   tagAnchorsRef,
   position,
@@ -72,7 +74,7 @@ export function EmptySeatAnchor({
   }, [tagKey, tagAnchorsRef]);
 
   return <group ref={groupRef} position={position} rotation={[0, rotationY, 0]} />;
-}
+});
 
 export interface RiggedParticipantAvatarProps {
   tagKey: string;
@@ -86,6 +88,8 @@ export interface RiggedParticipantAvatarProps {
   seatingConfig?: SeatingConfig;
   showDebugWireframes?: boolean;
   isModeratorSeat?: boolean;
+  isCompact?: boolean;
+  graphicsQuality?: GraphicsQuality;
   isYou: boolean;
   isSpeaking: boolean;
   isThinking: boolean;
@@ -377,6 +381,74 @@ function classifyBoneRegion(rawBoneName: string): RegionKind {
   return "skin";
 }
 
+// Shared downscaled texture cache keyed by (source Texture -> maxSize -> CanvasTexture)
+// so Low (512px) and Medium (1024px) save GPU VRAM without touching High (2048px)
+// and without duplicating canvases across avatars sharing the same GLB.
+const scaledTextureCache = new WeakMap<
+  THREE.Texture,
+  Map<number, THREE.Texture>
+>();
+
+function getScaledTexture(
+  source: THREE.Texture | null | undefined,
+  maxSize: number
+): THREE.Texture | null {
+  if (!source) return null;
+  if (maxSize >= 2048 || typeof document === "undefined") {
+    return source;
+  }
+  const img = source.image as
+    | { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number }
+    | undefined;
+  if (!img) return source;
+  const w = img.naturalWidth ?? img.width ?? 0;
+  const h = img.naturalHeight ?? img.height ?? 0;
+  if (w <= 0 || h <= 0 || (w <= maxSize && h <= maxSize)) {
+    return source;
+  }
+
+  let sizeMap = scaledTextureCache.get(source);
+  if (sizeMap) {
+    const cached = sizeMap.get(maxSize);
+    if (cached) return cached;
+  } else {
+    sizeMap = new Map();
+    scaledTextureCache.set(source, sizeMap);
+  }
+
+  const ratio = Math.min(maxSize / w, maxSize / h);
+  const targetW = Math.max(1, Math.round(w * ratio));
+  const targetH = Math.max(1, Math.round(h * ratio));
+
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return source;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "medium";
+    ctx.drawImage(img as CanvasImageSource, 0, 0, targetW, targetH);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = source.colorSpace;
+    tex.flipY = source.flipY;
+    tex.wrapS = source.wrapS;
+    tex.wrapT = source.wrapT;
+    tex.offset.copy(source.offset);
+    tex.repeat.copy(source.repeat);
+    tex.center.copy(source.center);
+    tex.rotation = source.rotation;
+    tex.anisotropy = 1;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    sizeMap.set(maxSize, tex);
+    return tex;
+  } catch {
+    return source;
+  }
+}
+
 interface ClonedRigBundle {
   clonedScene: THREE.Object3D;
   dispose: () => void;
@@ -384,13 +456,14 @@ interface ClonedRigBundle {
 
 /**
  * Clones a cached glTF scene with `SkeletonUtils.clone`, clones materials per
- * character instance (keeping shared GPU textures intact), and attaches a
- * lightweight per-instance `color` vertex attribute sharing all base geometry
- * buffers so every persona has distinct outfit, hair, and skin variation.
+ * character instance (applying Low-quality Lambert simplification and 512/1024px
+ * downscaled textures when enabled while keeping High desktop quality unchanged),
+ * and attaches per-instance outfit/hair/skin vertex colors sharing heavy base buffers.
  */
 function buildPersonalizedRigInstance(
   sourceScene: THREE.Object3D,
-  profile: AvatarVisualProfile
+  profile: AvatarVisualProfile,
+  graphicsQuality: GraphicsQuality = "high"
 ): ClonedRigBundle {
   const clonedScene = cloneSkinnedScene(sourceScene);
   const clonedMaterials: THREE.Material[] = [];
@@ -398,6 +471,8 @@ function buildPersonalizedRigInstance(
     geo: THREE.BufferGeometry;
     sharedAttrNames: string[];
   }> = [];
+  const maxTexSize =
+    graphicsQuality === "low" ? 512 : graphicsQuality === "medium" ? 1024 : 2048;
 
   clonedScene.traverse((obj) => {
     if (!(obj as THREE.Mesh).isMesh) return;
@@ -521,6 +596,34 @@ function buildPersonalizedRigInstance(
     // Clone material per instance so one character's tints/roughness never leak to another
     const nextMats = origMats.map((orig) => {
       if (!orig) return orig;
+
+      if (
+        graphicsQuality === "low" &&
+        (orig as THREE.MeshStandardMaterial).isMeshStandardMaterial
+      ) {
+        const stdOrig = orig as THREE.MeshStandardMaterial;
+        const lambert = new THREE.MeshLambertMaterial({
+          name: stdOrig.name,
+          color: stdOrig.color.clone(),
+          map: getScaledTexture(stdOrig.map, maxTexSize),
+          vertexColors: applyVertexColors,
+          transparent: stdOrig.transparent,
+          opacity: stdOrig.opacity,
+          alphaTest: stdOrig.alphaTest,
+          side: stdOrig.side,
+        });
+        if (!applyVertexColors && (mesh.name === "h_wig" || stdOrig.name === "Hair")) {
+          lambert.color.setRGB(
+            profile.hairTint[0],
+            profile.hairTint[1],
+            profile.hairTint[2]
+          );
+        }
+        lambert.needsUpdate = true;
+        clonedMaterials.push(lambert);
+        return lambert;
+      }
+
       const clonedMat = orig.clone();
       clonedMaterials.push(clonedMat);
 
@@ -528,6 +631,12 @@ function buildPersonalizedRigInstance(
         const std = clonedMat as THREE.MeshStandardMaterial;
         std.roughness = Math.max(0.58, Math.min(0.88, std.roughness || 0.74));
         std.metalness = Math.min(0.06, std.metalness || 0.02);
+
+        if (maxTexSize < 2048) {
+          std.map = getScaledTexture(std.map, maxTexSize);
+          std.normalMap = getScaledTexture(std.normalMap, maxTexSize);
+          std.roughnessMap = getScaledTexture(std.roughnessMap, maxTexSize);
+        }
 
         if (applyVertexColors) {
           std.vertexColors = true;
@@ -587,6 +696,8 @@ interface LoadedAvatarMeshProps {
   seatingConfig: SeatingConfig;
   showDebugWireframes: boolean;
   isModeratorSeat: boolean;
+  isCompact: boolean;
+  graphicsQuality: GraphicsQuality;
   isYou: boolean;
   isSpeaking: boolean;
   isThinking: boolean;
@@ -600,7 +711,7 @@ interface LoadedAvatarMeshProps {
   reducedMotion: boolean;
 }
 
-function LoadedAvatarMesh({
+const LoadedAvatarMesh = memo(function LoadedAvatarMesh({
   profile,
   modelUrl,
   seatLabel,
@@ -614,6 +725,8 @@ function LoadedAvatarMesh({
   seatingConfig,
   showDebugWireframes,
   isModeratorSeat,
+  isCompact,
+  graphicsQuality,
   isYou,
   isSpeaking,
   isThinking,
@@ -640,8 +753,8 @@ function LoadedAvatarMesh({
 
   // Per-instance rig clone + cloned materials + per-persona outfit/hair/skin variation
   const rigBundle = useMemo(
-    () => buildPersonalizedRigInstance(gltf.scene, profile),
-    [gltf.scene, profile]
+    () => buildPersonalizedRigInstance(gltf.scene, profile, graphicsQuality),
+    [gltf.scene, profile, graphicsQuality]
   );
 
   const { clonedScene } = rigBundle;
@@ -665,15 +778,26 @@ function LoadedAvatarMesh({
     logAvatarStatus(seatLabel, profile.model.id, "ready", profile.lookLabel);
   }, [seatLabel, profile.model.id, profile.lookLabel]);
 
+  // Sub-mesh LOD & shadow flags: on Low quality, cull micro tear glands and inner teeth meshes
+  // (cuts 40 skinned draw calls across 10 seats); on Medium, show teeth only while speaking.
   useEffect(() => {
     clonedScene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         mesh.castShadow = castShadow;
         mesh.receiveShadow = castShadow;
+        if (mesh.name === "h_L_gland" || mesh.name === "h_R_gland") {
+          mesh.visible = graphicsQuality === "high";
+        } else if (mesh.name === "h_TeethUp" || mesh.name === "h_TeethDown") {
+          mesh.visible =
+            graphicsQuality === "high" ||
+            (graphicsQuality === "medium" && isSpeaking);
+        } else {
+          mesh.visible = true;
+        }
       }
     });
-  }, [clonedScene, castShadow]);
+  }, [clonedScene, castShadow, graphicsQuality, isSpeaking]);
 
   const isActiveTurn = isSpeaking || isThinking;
   const isHandRaised = queuePosition !== null && !isActiveTurn;
@@ -704,6 +828,8 @@ function LoadedAvatarMesh({
     idlePhase: appearance.idlePhase,
     idleSpeed: appearance.idleSpeed,
     reducedMotion,
+    animationQuality: graphicsQuality,
+    isCompact,
   });
 
   // Anchor DOM name tag cleanly above the rigged character's head
@@ -837,7 +963,7 @@ function LoadedAvatarMesh({
       )}
     </group>
   );
-}
+});
 
 /**
  * Renders a realistic rigged humanoid GLB character. Suspends directly to the
@@ -845,7 +971,7 @@ function LoadedAvatarMesh({
  * rendering the legacy blocky fallback) and isolates genuine GLB load errors
  * behind a neutral seated placeholder.
  */
-export function RiggedParticipantAvatar({
+export const RiggedParticipantAvatar = memo(function RiggedParticipantAvatar({
   tagKey,
   seatIndex,
   tagAnchorsRef,
@@ -857,6 +983,8 @@ export function RiggedParticipantAvatar({
   seatingConfig = DEFAULT_SEATING_CONFIG,
   showDebugWireframes = false,
   isModeratorSeat = false,
+  isCompact = false,
+  graphicsQuality = "high",
   isYou,
   isSpeaking,
   isThinking,
@@ -927,6 +1055,8 @@ export function RiggedParticipantAvatar({
         seatingConfig={seatingConfig}
         showDebugWireframes={showDebugWireframes}
         isModeratorSeat={isModeratorSeat}
+        isCompact={isCompact}
+        graphicsQuality={graphicsQuality}
         isYou={isYou}
         isSpeaking={isSpeaking}
         isThinking={isThinking}
@@ -941,4 +1071,4 @@ export function RiggedParticipantAvatar({
       />
     </AvatarErrorBoundary>
   );
-}
+});

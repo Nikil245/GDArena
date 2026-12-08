@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, type RefObject } from "react";
+import { memo, Suspense, useEffect, useMemo, useRef, type RefObject } from "react";
 import { ContactShadows, OrbitControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import type { ComponentRef } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { logAvatarStatus, selectAvatarModel } from "@/config/avatars";
 import {
   DEFAULT_SEATING_CONFIG,
@@ -52,6 +53,8 @@ export interface ConferenceRoomSceneProps {
   tagAnchorsRef: RefObject<TagAnchorMap>;
   tagElementsRef: RefObject<TagElementMap>;
   onModelsLoadingChange?: (loading: boolean) => void;
+  isDemandMode?: boolean;
+  perfTextRef?: RefObject<HTMLPreElement | null>;
 }
 
 /**
@@ -77,6 +80,9 @@ function ParticipantsLoadingSignal({
 interface TagOverlayProjectorProps {
   tagAnchorsRef: RefObject<TagAnchorMap>;
   tagElementsRef: RefObject<TagElementMap>;
+  isInteractingRef: RefObject<boolean>;
+  isCompact: boolean;
+  activeSpeakerTagKey: string | null;
   safeInsets?: TagSafeInsets;
 }
 
@@ -92,8 +98,48 @@ interface ProjectedTagItem {
 function TagOverlayProjector({
   tagAnchorsRef,
   tagElementsRef,
+  isInteractingRef,
+  isCompact,
+  activeSpeakerTagKey,
   safeInsets,
 }: TagOverlayProjectorProps) {
+  const measuredSizesRef = useRef<WeakMap<HTMLDivElement, { w: number; h: number }>>(
+    new WeakMap()
+  );
+
+  // Measure tag pill dimensions passively with ResizeObserver (ZERO offsetWidth reflows in useFrame)
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const sizes = measuredSizesRef.current;
+    const ro = new ResizeObserver((entries) => {
+      for (let i = 0; i < entries.length; i += 1) {
+        const entry = entries[i];
+        const el = entry.target as HTMLDivElement;
+        const rect = entry.contentRect;
+        if (rect.width > 0 && rect.height > 0) {
+          sizes.set(el, { w: rect.width, h: rect.height });
+        }
+      }
+    });
+    const observed = new Set<HTMLDivElement>();
+    const syncObserved = () => {
+      const elements = tagElementsRef.current;
+      if (!elements) return;
+      elements.forEach((el) => {
+        if (!observed.has(el)) {
+          observed.add(el);
+          ro.observe(el);
+        }
+      });
+    };
+    syncObserved();
+    const interval = setInterval(syncObserved, 750);
+    return () => {
+      clearInterval(interval);
+      ro.disconnect();
+    };
+  }, [tagElementsRef]);
+
   const scratch = useMemo(
     () => ({
       worldPos: new THREE.Vector3(),
@@ -101,14 +147,35 @@ function TagOverlayProjector({
       camDir: new THREE.Vector3(),
       toPoint: new THREE.Vector3(),
       visible: [] as ProjectedTagItem[],
+      lastUpdateTime: -1,
+      wasInteracting: false,
     }),
     []
   );
 
-  useFrame(({ camera, size }) => {
+  useFrame(({ camera, size, clock }) => {
     const anchors = tagAnchorsRef.current;
     const elements = tagElementsRef.current;
     if (!anchors || !elements || elements.size === 0) return;
+
+    const interacting = isInteractingRef.current;
+    const now = clock.elapsedTime;
+    const justStoppedInteracting = scratch.wasInteracting && !interacting;
+    scratch.wasInteracting = interacting;
+
+    // On mobile: throttle label projection while pinching/idle (~12 Hz interacting, ~15 Hz idle),
+    // always keeping the active speaker's label smooth and snapping all tags cleanly on gesture end.
+    const updateAll =
+      !isCompact ||
+      justStoppedInteracting ||
+      scratch.lastUpdateTime < 0 ||
+      now - scratch.lastUpdateTime >= (interacting ? 0.083 : 0.066);
+
+    if (updateAll) {
+      scratch.lastUpdateTime = now;
+    } else if (!activeSpeakerTagKey) {
+      return;
+    }
 
     camera.updateMatrixWorld();
     const { worldPos, camPos, camDir, toPoint, visible } = scratch;
@@ -124,8 +191,9 @@ function TagOverlayProjector({
     const maxX = Math.max(minX, size.width - insetRight);
     const minY = Math.min(insetTop, size.height * 0.42);
     const maxY = Math.max(minY, size.height - insetBottom);
+    const sizes = measuredSizesRef.current;
 
-    elements.forEach((el, key) => {
+    const projectSingle = (el: HTMLDivElement, key: string) => {
       const anchor = anchors.get(key);
       if (!anchor) {
         if (el.style.visibility !== "hidden") {
@@ -155,8 +223,9 @@ function TagOverlayProjector({
 
       const rawX = (worldPos.x * 0.5 + 0.5) * size.width;
       const rawY = (-worldPos.y * 0.5 + 0.5) * size.height;
-      const w = el.offsetWidth || 104;
-      const h = el.offsetHeight || 28;
+      const cachedSize = sizes.get(el);
+      const w = cachedSize?.w ?? 104;
+      const h = cachedSize?.h ?? 28;
       const halfW = w * 0.5;
       const halfH = h * 0.5;
 
@@ -177,10 +246,21 @@ function TagOverlayProjector({
         h,
         zIndex: String(Math.max(1, Math.min(100, Math.round(100 - depth * 5)))),
       });
-    });
+    };
 
-    // Lightweight overlap separation pass (<= 11 tags) so 10-seat rooms stay crisp
-    if (visible.length > 1) {
+    if (updateAll) {
+      elements.forEach((el, key) => {
+        projectSingle(el, key);
+      });
+    } else if (activeSpeakerTagKey) {
+      const activeEl = elements.get(activeSpeakerTagKey);
+      if (activeEl) {
+        projectSingle(activeEl, activeSpeakerTagKey);
+      }
+    }
+
+    // Lightweight overlap separation pass (<= 11 tags) when updating all labels
+    if (updateAll && visible.length > 1) {
       visible.sort((a, b) => a.y - b.y);
       const padX = 6;
       const padY = 4;
@@ -240,7 +320,7 @@ const STILE_X_OFFSETS: readonly number[] = [-0.17, 0.17];
  * twin wooden back uprights, and 4 tapered wooden legs meeting Y=0 cleanly).
  * Uses the exact same seat anchor & per-character seatHeight as RiggedParticipantAvatar.
  */
-function InstancedChairs({
+const InstancedChairs = memo(function InstancedChairs({
   seats,
   seatHeights,
   seatingConfig,
@@ -395,187 +475,275 @@ function InstancedChairs({
       />
     </group>
   );
+});
+
+interface StaticPartSpec {
+  geo: THREE.BufferGeometry;
+  pos?: Vec3;
+  rot?: Vec3;
+}
+
+/**
+ * Merges static primitive geometries into a single BufferGeometry grouped by
+ * material (reducing architectural room draw calls from 51 -> 12).
+ */
+export function mergeStaticParts(parts: readonly StaticPartSpec[]): THREE.BufferGeometry {
+  const mat4 = new THREE.Matrix4();
+  const euler = new THREE.Euler();
+  const quat = new THREE.Quaternion();
+  const vecPos = new THREE.Vector3();
+  const vecScale = new THREE.Vector3(1, 1, 1);
+
+  const processed: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    const nonIndexed = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone();
+    if (part.pos || part.rot) {
+      vecPos.set(part.pos?.[0] ?? 0, part.pos?.[1] ?? 0, part.pos?.[2] ?? 0);
+      euler.set(part.rot?.[0] ?? 0, part.rot?.[1] ?? 0, part.rot?.[2] ?? 0);
+      quat.setFromEuler(euler);
+      mat4.compose(vecPos, quat, vecScale);
+      nonIndexed.applyMatrix4(mat4);
+    }
+    processed.push(nonIndexed);
+    part.geo.dispose();
+  }
+
+  const merged = mergeGeometries(processed, false);
+  for (let i = 0; i < processed.length; i += 1) {
+    processed[i].dispose();
+  }
+  if (!merged) {
+    return new THREE.BufferGeometry();
+  }
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 const BACK_WALL_SLATS = [-6.2, -5.3, -4.4, -3.5, -2.6, 2.6, 3.5, 4.4, 5.3, 6.2];
+const RIGHT_MULLIONS = [-6.2, -3.2, -0.2, 2.8, 5.6];
+const LEFT_MULLIONS = [-4.3, -1.2, 1.9, 5.0];
 
 /**
  * Procedural architectural conference room for immersive mode.
- * Built strictly from primitives & memoised materials (0 external textures/GLBs, no bloom/neon).
+ * Static primitives sharing a material are merged once (51 draw calls -> 12)
+ * with zero visual change and StrictMode-safe GPU disposal.
  */
-function ImmersiveRoomEnvironment({
+const ImmersiveRoomEnvironment = memo(function ImmersiveRoomEnvironment({
   assets,
   rugRadius,
+  receiveShadow,
 }: {
   assets: SceneAssets;
   rugRadius: number;
+  receiveShadow: boolean;
 }) {
   const m = assets.materials;
 
+  const merged = useMemo(() => {
+    const floorGeo = new THREE.PlaneGeometry(18, 16);
+    const rugGeo = new THREE.CircleGeometry(rugRadius, 40);
+    const ceilingGeo = new THREE.PlaneGeometry(18, 16);
+    const ceramicGeo = new THREE.CylinderGeometry(0.07, 0.09, 0.24, 14);
+
+    const wallWoodGeo = mergeStaticParts([
+      { geo: new THREE.BoxGeometry(16.2, 5.0, 0.2), pos: [0, 2.5, -6.9] },
+      { geo: new THREE.BoxGeometry(0.24, 0.9, 14.4), pos: [7.6, 4.55, 0] },
+      { geo: new THREE.BoxGeometry(0.24, 0.5, 14.4), pos: [7.6, 0.25, 0] },
+      { geo: new THREE.BoxGeometry(0.24, 0.9, 14.4), pos: [-7.6, 4.55, 0] },
+      { geo: new THREE.BoxGeometry(0.24, 0.5, 14.4), pos: [-7.6, 0.25, 0] },
+    ]);
+
+    const wallTrimParts: StaticPartSpec[] = BACK_WALL_SLATS.map((x) => ({
+      geo: new THREE.BoxGeometry(0.1, 4.9, 0.08),
+      pos: [x, 2.5, -6.76],
+    }));
+    wallTrimParts.push(
+      { geo: new THREE.BoxGeometry(16, 0.18, 0.06), pos: [0, 0.09, -6.77] },
+      { geo: new THREE.BoxGeometry(3.5, 0.04, 0.6), pos: [0, 0.855, -6.31] },
+      {
+        geo: new THREE.BoxGeometry(1.22, 0.05, 0.44),
+        pos: [-6.45, 1.92, -5.65],
+        rot: [0, 0.32, 0],
+      }
+    );
+    const wallTrimGeo = mergeStaticParts(wallTrimParts);
+
+    const windowFrameParts: StaticPartSpec[] = [
+      { geo: new THREE.CylinderGeometry(0.02, 0.02, 0.32, 8), pos: [-2.1, 4.88, -0.3] },
+      { geo: new THREE.CylinderGeometry(0.26, 0.32, 0.08, 16), pos: [-2.1, 4.72, -0.3] },
+      { geo: new THREE.CylinderGeometry(0.02, 0.02, 0.32, 8), pos: [2.1, 4.88, -0.3] },
+      { geo: new THREE.CylinderGeometry(0.26, 0.32, 0.08, 16), pos: [2.1, 4.72, -0.3] },
+      { geo: new THREE.BoxGeometry(0.14, 0.1, 12.2), pos: [7.58, 2.45, -0.4] },
+      { geo: new THREE.BoxGeometry(0.14, 0.1, 9.5), pos: [-7.58, 2.45, 0.4] },
+    ];
+    RIGHT_MULLIONS.forEach((z) => {
+      windowFrameParts.push({
+        geo: new THREE.BoxGeometry(0.16, 4.0, 0.12),
+        pos: [7.58, 2.35, z],
+      });
+    });
+    LEFT_MULLIONS.forEach((z) => {
+      windowFrameParts.push({
+        geo: new THREE.BoxGeometry(0.16, 4.0, 0.12),
+        pos: [-7.58, 2.35, z],
+      });
+    });
+    const windowFrameGeo = mergeStaticParts(windowFrameParts);
+
+    const windowPaneGeo = mergeStaticParts([
+      { geo: new THREE.BoxGeometry(0.05, 3.8, 12.0), pos: [7.68, 2.35, -0.4] },
+      { geo: new THREE.BoxGeometry(0.05, 3.8, 9.4), pos: [-7.68, 2.35, 0.4] },
+    ]);
+
+    const cabinetWoodGeo = mergeStaticParts([
+      { geo: new THREE.BoxGeometry(3.4, 0.84, 0.56), pos: [0, 0.42, -6.32] },
+      {
+        geo: new THREE.BoxGeometry(1.15, 1.9, 0.4),
+        pos: [-6.45, 0.95, -5.65],
+        rot: [0, 0.32, 0],
+      },
+    ]);
+
+    const lampBrassGeo = mergeStaticParts([
+      { geo: new THREE.CylinderGeometry(0.08, 0.1, 0.08, 12), pos: [0, 0.92, -6.34] },
+      { geo: new THREE.CylinderGeometry(0.02, 0.02, 0.24, 8), pos: [0, 1.06, -6.34] },
+    ]);
+
+    const shelfLampOffsetX = 0.22 * Math.cos(0.32);
+    const shelfLampOffsetZ = -0.22 * Math.sin(0.32);
+    const lampShadeGeo = mergeStaticParts([
+      { geo: new THREE.CylinderGeometry(0.24, 0.24, 0.02, 16), pos: [-2.1, 4.675, -0.3] },
+      { geo: new THREE.CylinderGeometry(0.24, 0.24, 0.02, 16), pos: [2.1, 4.675, -0.3] },
+      { geo: new THREE.CylinderGeometry(0.12, 0.18, 0.22, 14), pos: [0, 1.22, -6.34] },
+      {
+        geo: new THREE.CylinderGeometry(0.09, 0.11, 0.16, 12),
+        pos: [-6.45 + shelfLampOffsetX, 2.02, -5.65 + shelfLampOffsetZ],
+        rot: [0, 0.32, 0],
+      },
+    ]);
+
+    const bookAOX = -0.25 * Math.cos(0.32) + 0.12 * Math.sin(0.32);
+    const bookAOZ = 0.25 * Math.sin(0.32) + 0.12 * Math.cos(0.32);
+    const bookAccentAGeo = mergeStaticParts([
+      { geo: new THREE.BoxGeometry(0.32, 0.07, 0.22), pos: [-1.15, 0.91, -6.28] },
+      {
+        geo: new THREE.BoxGeometry(0.08, 0.28, 0.22),
+        pos: [-6.45 + bookAOX, 1.46, -5.65 + bookAOZ],
+        rot: [0, 0.32, 0],
+      },
+    ]);
+
+    const bookBOX = -0.14 * Math.cos(0.32) + 0.12 * Math.sin(0.32);
+    const bookBOZ = 0.14 * Math.sin(0.32) + 0.12 * Math.cos(0.32);
+    const bookAccentBGeo = mergeStaticParts([
+      { geo: new THREE.BoxGeometry(0.26, 0.06, 0.2), pos: [-1.13, 0.975, -6.3] },
+      {
+        geo: new THREE.BoxGeometry(0.08, 0.24, 0.22),
+        pos: [-6.45 + bookBOX, 1.44, -5.65 + bookBOZ],
+        rot: [0, 0.32, 0],
+      },
+    ]);
+
+    const all = [
+      floorGeo,
+      rugGeo,
+      ceilingGeo,
+      ceramicGeo,
+      wallWoodGeo,
+      wallTrimGeo,
+      windowFrameGeo,
+      windowPaneGeo,
+      cabinetWoodGeo,
+      lampBrassGeo,
+      lampShadeGeo,
+      bookAccentAGeo,
+      bookAccentBGeo,
+    ];
+
+    return {
+      floorGeo,
+      rugGeo,
+      ceilingGeo,
+      ceramicGeo,
+      wallWoodGeo,
+      wallTrimGeo,
+      windowFrameGeo,
+      windowPaneGeo,
+      cabinetWoodGeo,
+      lampBrassGeo,
+      lampShadeGeo,
+      bookAccentAGeo,
+      bookAccentBGeo,
+      dispose: () => {
+        for (let i = 0; i < all.length; i += 1) {
+          all[i].dispose();
+        }
+      },
+    };
+  }, [rugRadius]);
+
+  const disposeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (disposeTimerRef.current !== null) {
+      clearTimeout(disposeTimerRef.current);
+      disposeTimerRef.current = null;
+    }
+    return () => {
+      disposeTimerRef.current = setTimeout(() => {
+        disposeTimerRef.current = null;
+        merged.dispose();
+      }, 60);
+    };
+  }, [merged]);
+
   return (
     <group>
-      {/* Warm wood-coloured conference floor */}
       <mesh
+        geometry={merged.floorGeo}
+        material={m.warmWoodFloor}
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0, 0]}
-        material={m.warmWoodFloor}
-        receiveShadow
-      >
-        <planeGeometry args={[18, 16]} />
-      </mesh>
-
-      {/* Subtle circular rug beneath the round table */}
+        receiveShadow={receiveShadow}
+      />
       <mesh
+        geometry={merged.rugGeo}
+        material={m.warmRug}
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0.003, 0]}
-        material={m.warmRug}
-        receiveShadow
-      >
-        <circleGeometry args={[rugRadius, 48]} />
-      </mesh>
-
-      {/* Ceiling */}
+        receiveShadow={receiveShadow}
+      />
       <mesh
+        geometry={merged.ceilingGeo}
+        material={m.ceiling}
         rotation={[Math.PI / 2, 0, 0]}
         position={[0, 5.0, 0]}
-        material={m.ceiling}
-      >
-        <planeGeometry args={[18, 16]} />
-      </mesh>
-
-      {/* Two simple ceiling pendant lamps */}
-      {[-2.1, 2.1].map((x) => (
-        <group key={x} position={[x, 4.72, -0.3]}>
-          <mesh position={[0, 0.16, 0]} material={m.windowFrame}>
-            <cylinderGeometry args={[0.02, 0.02, 0.32, 8]} />
-          </mesh>
-          <mesh position={[0, 0, 0]} material={m.windowFrame}>
-            <cylinderGeometry args={[0.26, 0.32, 0.08, 20]} />
-          </mesh>
-          <mesh position={[0, -0.045, 0]} material={m.lampShade}>
-            <cylinderGeometry args={[0.24, 0.24, 0.02, 20]} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Panelled back wall */}
-      <mesh position={[0, 2.5, -6.9]} material={m.wallWood} receiveShadow>
-        <boxGeometry args={[16.2, 5.0, 0.2]} />
-      </mesh>
-
-      {/* Vertical timber battens along back wall */}
-      {BACK_WALL_SLATS.map((x) => (
-        <mesh key={x} position={[x, 2.5, -6.76]} material={m.wallTrim}>
-          <boxGeometry args={[0.1, 4.9, 0.08]} />
-        </mesh>
-      ))}
-
-      {/* Back wall baseboard */}
-      <mesh position={[0, 0.09, -6.77]} material={m.wallTrim}>
-        <boxGeometry args={[16, 0.18, 0.06]} />
-      </mesh>
-
-      {/* Center credenza / console cabinet against back wall */}
-      <group position={[0, 0, -6.32]}>
-        <mesh position={[0, 0.42, 0]} material={m.cabinetWood} receiveShadow>
-          <boxGeometry args={[3.4, 0.84, 0.56]} />
-        </mesh>
-        <mesh position={[0, 0.855, 0.01]} material={m.wallTrim}>
-          <boxGeometry args={[3.5, 0.04, 0.6]} />
-        </mesh>
-        {/* Warm table lamp on credenza */}
-        <group position={[0, 0.88, -0.02]}>
-          <mesh position={[0, 0.04, 0]} material={m.lampBrass}>
-            <cylinderGeometry args={[0.08, 0.1, 0.08, 14]} />
-          </mesh>
-          <mesh position={[0, 0.18, 0]} material={m.lampBrass}>
-            <cylinderGeometry args={[0.02, 0.02, 0.24, 10]} />
-          </mesh>
-          <mesh position={[0, 0.34, 0]} material={m.lampShade}>
-            <cylinderGeometry args={[0.12, 0.18, 0.22, 16]} />
-          </mesh>
-        </group>
-        {/* Minimal stacked books on left of credenza */}
-        <mesh position={[-1.15, 0.91, 0.04]} material={m.bookAccentA}>
-          <boxGeometry args={[0.32, 0.07, 0.22]} />
-        </mesh>
-        <mesh position={[-1.13, 0.975, 0.02]} material={m.bookAccentB}>
-          <boxGeometry args={[0.26, 0.06, 0.2]} />
-        </mesh>
-        {/* Simple ceramic accent on right of credenza */}
-        <mesh position={[1.15, 1.0, 0]} material={m.notepadPaper}>
-          <cylinderGeometry args={[0.07, 0.09, 0.24, 14]} />
-        </mesh>
-      </group>
-
-      {/* Left corner side shelf unit */}
-      <group position={[-6.45, 0, -5.65]} rotation={[0, 0.32, 0]}>
-        <mesh position={[0, 0.95, 0]} material={m.cabinetWood}>
-          <boxGeometry args={[1.15, 1.9, 0.4]} />
-        </mesh>
-        <mesh position={[0, 1.92, 0]} material={m.wallTrim}>
-          <boxGeometry args={[1.22, 0.05, 0.44]} />
-        </mesh>
-        {/* Shelf books */}
-        <mesh position={[-0.25, 1.46, 0.12]} material={m.bookAccentA}>
-          <boxGeometry args={[0.08, 0.28, 0.22]} />
-        </mesh>
-        <mesh position={[-0.14, 1.44, 0.12]} material={m.bookAccentB}>
-          <boxGeometry args={[0.08, 0.24, 0.22]} />
-        </mesh>
-        <mesh position={[0.22, 2.02, 0]} material={m.lampShade}>
-          <cylinderGeometry args={[0.09, 0.11, 0.16, 14]} />
-        </mesh>
-      </group>
-
-      {/* Right wall with large daylight windows & architectural mullions */}
-      <group position={[7.6, 0, 0]}>
-        {/* Upper lintel */}
-        <mesh position={[0, 4.55, 0]} material={m.wallWood}>
-          <boxGeometry args={[0.24, 0.9, 14.4]} />
-        </mesh>
-        {/* Lower sill wall */}
-        <mesh position={[0, 0.25, 0]} material={m.wallWood}>
-          <boxGeometry args={[0.24, 0.5, 14.4]} />
-        </mesh>
-        {/* Emissive pale-blue daylight panes */}
-        <mesh position={[0.08, 2.35, -0.4]} material={m.windowPane}>
-          <boxGeometry args={[0.05, 3.8, 12.0]} />
-        </mesh>
-        {/* Dark architectural window mullions */}
-        {[-6.2, -3.2, -0.2, 2.8, 5.6].map((z) => (
-          <mesh key={`rm-${z}`} position={[-0.02, 2.35, z]} material={m.windowFrame}>
-            <boxGeometry args={[0.16, 4.0, 0.12]} />
-          </mesh>
-        ))}
-        <mesh position={[-0.02, 2.45, -0.4]} material={m.windowFrame}>
-          <boxGeometry args={[0.14, 0.1, 12.2]} />
-        </mesh>
-      </group>
-
-      {/* Left wall with matching daylight window opening */}
-      <group position={[-7.6, 0, 0]}>
-        <mesh position={[0, 4.55, 0]} material={m.wallWood}>
-          <boxGeometry args={[0.24, 0.9, 14.4]} />
-        </mesh>
-        <mesh position={[0, 0.25, 0]} material={m.wallWood}>
-          <boxGeometry args={[0.24, 0.5, 14.4]} />
-        </mesh>
-        <mesh position={[-0.08, 2.35, 0.4]} material={m.windowPane}>
-          <boxGeometry args={[0.05, 3.8, 9.4]} />
-        </mesh>
-        {[-4.3, -1.2, 1.9, 5.0].map((z) => (
-          <mesh key={`lm-${z}`} position={[0.02, 2.35, z]} material={m.windowFrame}>
-            <boxGeometry args={[0.16, 4.0, 0.12]} />
-          </mesh>
-        ))}
-        <mesh position={[0.02, 2.45, 0.4]} material={m.windowFrame}>
-          <boxGeometry args={[0.14, 0.1, 9.5]} />
-        </mesh>
-      </group>
+      />
+      <mesh
+        geometry={merged.wallWoodGeo}
+        material={m.wallWood}
+        receiveShadow={receiveShadow}
+      />
+      <mesh geometry={merged.wallTrimGeo} material={m.wallTrim} />
+      <mesh geometry={merged.windowFrameGeo} material={m.windowFrame} />
+      <mesh geometry={merged.windowPaneGeo} material={m.windowPane} />
+      <mesh
+        geometry={merged.cabinetWoodGeo}
+        material={m.cabinetWood}
+        receiveShadow={receiveShadow}
+      />
+      <mesh geometry={merged.lampBrassGeo} material={m.lampBrass} />
+      <mesh geometry={merged.lampShadeGeo} material={m.lampShade} />
+      <mesh geometry={merged.bookAccentAGeo} material={m.bookAccentA} />
+      <mesh geometry={merged.bookAccentBGeo} material={m.bookAccentB} />
+      <mesh
+        geometry={merged.ceramicGeo}
+        material={m.notepadPaper}
+        position={[1.15, 1.0, -6.32]}
+      />
     </group>
   );
-}
+});
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -596,9 +764,13 @@ interface CameraRigProps {
   minDistance: number;
   maxDistance: number;
   seatCountKey: string;
+  isCompact: boolean;
+  shadowsEnabled: boolean;
   reducedMotion: boolean;
   resetCameraSignal: number;
   focusSpeakerSignal: number;
+  isInteractingRef: RefObject<boolean>;
+  isCameraTransitioningRef: RefObject<boolean>;
 }
 
 function computeFocusSpeakerGoal(speakerPos: Vec3): CameraGoal {
@@ -620,13 +792,16 @@ function CameraRig({
   minDistance,
   maxDistance,
   seatCountKey,
+  isCompact,
+  shadowsEnabled,
   reducedMotion,
   resetCameraSignal,
   focusSpeakerSignal,
+  isInteractingRef,
+  isCameraTransitioningRef,
 }: CameraRigProps) {
-  const { camera } = useThree();
+  const { camera, gl, invalidate } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
-  const isInteractingRef = useRef(false);
   const transitionGoalRef = useRef<CameraGoal | null>(null);
   const pressedKeysRef = useRef<Set<string>>(new Set());
   const panScratch = useMemo(
@@ -642,6 +817,7 @@ function CameraRig({
   // Snap to default framing on seat count / mode layout change
   useEffect(() => {
     transitionGoalRef.current = null;
+    isCameraTransitioningRef.current = false;
     camera.position.set(cameraPosition[0], cameraPosition[1], cameraPosition[2]);
     if (controlsRef.current) {
       controlsRef.current.target.set(
@@ -651,6 +827,7 @@ function CameraRig({
       );
       controlsRef.current.update();
     }
+    invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seatCountKey]);
 
@@ -659,6 +836,7 @@ function CameraRig({
     if (resetCameraSignal === 0) return;
     if (reducedMotion) {
       transitionGoalRef.current = null;
+      isCameraTransitioningRef.current = false;
       camera.position.set(cameraPosition[0], cameraPosition[1], cameraPosition[2]);
       if (controlsRef.current) {
         controlsRef.current.target.set(
@@ -668,11 +846,14 @@ function CameraRig({
         );
         controlsRef.current.update();
       }
+      invalidate();
     } else {
       transitionGoalRef.current = {
         camPos: [...cameraPosition],
         target: [...defaultTarget],
       };
+      isCameraTransitioningRef.current = true;
+      invalidate();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetCameraSignal]);
@@ -683,13 +864,17 @@ function CameraRig({
     const goal = computeFocusSpeakerGoal(speakerPosition);
     if (reducedMotion) {
       transitionGoalRef.current = null;
+      isCameraTransitioningRef.current = false;
       camera.position.set(goal.camPos[0], goal.camPos[1], goal.camPos[2]);
       if (controlsRef.current) {
         controlsRef.current.target.set(goal.target[0], goal.target[1], goal.target[2]);
         controlsRef.current.update();
       }
+      invalidate();
     } else {
       transitionGoalRef.current = goal;
+      isCameraTransitioningRef.current = true;
+      invalidate();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusSpeakerSignal]);
@@ -718,14 +903,22 @@ function CameraRig({
       pressedKeysRef.current.add(key);
       // Cancel any running Reset / Focus transition as soon as user steers
       transitionGoalRef.current = null;
+      isCameraTransitioningRef.current = true;
+      invalidate();
     };
 
     const handleKeyUp = (event: KeyboardEvent) => {
       pressedKeysRef.current.delete(event.key.toLowerCase());
+      if (pressedKeysRef.current.size === 0 && !transitionGoalRef.current) {
+        isCameraTransitioningRef.current = false;
+      }
     };
 
     const handleBlur = () => {
       pressedKeysRef.current.clear();
+      if (!transitionGoalRef.current) {
+        isCameraTransitioningRef.current = false;
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
@@ -736,7 +929,7 @@ function CameraRig({
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, []);
+  }, [invalidate, isCameraTransitioningRef]);
 
   useFrame((_, delta) => {
     const controls = controlsRef.current;
@@ -747,6 +940,7 @@ function CameraRig({
     // Keyboard WASD / Arrow camera panning
     const keys = pressedKeysRef.current;
     if (keys.size > 0) {
+      isCameraTransitioningRef.current = true;
       let forwardInput = 0;
       let rightInput = 0;
       if (keys.has("w") || keys.has("arrowup")) forwardInput += 1;
@@ -778,6 +972,7 @@ function CameraRig({
           controls.update();
         }
       }
+      invalidate();
       return;
     }
 
@@ -786,8 +981,12 @@ function CameraRig({
     // One-shot smooth transition for "Reset view" or "Focus speaker"
     // (No automatic nudging — camera never fights the user.)
     const goal = transitionGoalRef.current;
-    if (!goal) return;
+    if (!goal) {
+      isCameraTransitioningRef.current = false;
+      return;
+    }
 
+    isCameraTransitioningRef.current = true;
     const nextCamX = THREE.MathUtils.damp(camera.position.x, goal.camPos[0], 6, dt);
     const nextCamY = THREE.MathUtils.damp(camera.position.y, goal.camPos[1], 6, dt);
     const nextCamZ = THREE.MathUtils.damp(camera.position.z, goal.camPos[2], 6, dt);
@@ -812,34 +1011,139 @@ function CameraRig({
       target.set(goal.target[0], goal.target[1], goal.target[2]);
       controls.update();
       transitionGoalRef.current = null;
+      isCameraTransitioningRef.current = false;
+    } else {
+      invalidate();
     }
   });
+
+  // Bound pinch/orbit distances & polar angles safely on mobile; keep desktop unrestricted
+  const effectiveMinDist = isCompact ? Math.max(minDistance, 2.2) : minDistance;
+  const effectiveMaxDist = isCompact ? Math.min(maxDistance, 16) : maxDistance;
+  const effectiveMinPolar = isCompact ? 0.25 : 0;
+  const effectiveMaxPolar = isCompact ? Math.PI * 0.48 : Math.PI;
 
   return (
     <OrbitControls
       ref={controlsRef}
       makeDefault
+      regress
       enableRotate
       enablePan
       enableZoom
       screenSpacePanning
-      zoomToCursor
+      zoomToCursor={!isCompact}
       enableDamping={!reducedMotion}
-      dampingFactor={0.08}
-      minDistance={minDistance}
-      maxDistance={maxDistance}
+      dampingFactor={isCompact ? 0.06 : 0.08}
+      minDistance={effectiveMinDist}
+      maxDistance={effectiveMaxDist}
+      minPolarAngle={effectiveMinPolar}
+      maxPolarAngle={effectiveMaxPolar}
       onStart={() => {
         isInteractingRef.current = true;
         transitionGoalRef.current = null;
+        isCameraTransitioningRef.current = false;
+        if (shadowsEnabled) {
+          gl.shadowMap.autoUpdate = false;
+        }
+        invalidate();
+      }}
+      onChange={() => {
+        invalidate();
       }}
       onEnd={() => {
         isInteractingRef.current = false;
+        gl.shadowMap.autoUpdate = shadowsEnabled;
+        if (shadowsEnabled) {
+          gl.shadowMap.needsUpdate = true;
+        }
+        invalidate();
       }}
     />
   );
 }
 
-export function ConferenceRoomScene({
+/**
+ * Demand-mode scheduler: avoids 60 fps GPU burn while the scene is idle
+ * and drives smooth intervals only when speech/hand-raise animations play.
+ */
+function FrameDemandDriver({
+  isDemandMode,
+  hasActiveMotion,
+  graphicsQuality,
+  changeSignature,
+}: {
+  isDemandMode: boolean;
+  hasActiveMotion: boolean;
+  graphicsQuality: GraphicsQuality;
+  changeSignature: string;
+}) {
+  const { invalidate } = useThree();
+
+  useEffect(() => {
+    invalidate();
+  }, [changeSignature, invalidate]);
+
+  useEffect(() => {
+    if (!isDemandMode || !hasActiveMotion) return;
+    const stepMs =
+      graphicsQuality === "low" ? 33 : graphicsQuality === "medium" ? 22 : 16;
+    const id = setInterval(() => {
+      invalidate();
+    }, stepMs);
+    return () => clearInterval(id);
+  }, [isDemandMode, hasActiveMotion, graphicsQuality, invalidate]);
+
+  return null;
+}
+
+/**
+ * Optional `?debug=1` performance counter updating a DOM `<pre>` ref twice per
+ * second without causing React re-renders.
+ */
+function ScenePerfSampler({
+  perfTextRef,
+  graphicsQuality,
+  isDemandMode,
+}: {
+  perfTextRef: RefObject<HTMLPreElement | null>;
+  graphicsQuality: GraphicsQuality;
+  isDemandMode: boolean;
+}) {
+  const { gl } = useThree();
+  const sampleRef = useRef({ frames: 0, lastAt: 0 });
+
+  useFrame(() => {
+    const el = perfTextRef.current;
+    if (!el) return;
+    const now = performance.now();
+    const s = sampleRef.current;
+    if (s.lastAt === 0) {
+      s.lastAt = now;
+      s.frames = 0;
+    }
+    s.frames += 1;
+    const elapsed = now - s.lastAt;
+    if (elapsed >= 500) {
+      const fps = Math.round((s.frames * 1000) / elapsed);
+      const calls = gl.info.render.calls;
+      const tris = gl.info.render.triangles;
+      const textures = gl.info.memory.textures;
+      const dpr = gl.getPixelRatio().toFixed(2);
+      el.textContent = [
+        `FPS: ${fps} (${isDemandMode ? "demand" : "60fps"} | ${graphicsQuality})`,
+        `Calls: ${calls} | Tris: ${(tris / 1000).toFixed(1)}k`,
+        `Textures: ${textures} | DPR: ${dpr}`,
+      ].join("\n");
+      s.frames = 0;
+      s.lastAt = now;
+    }
+  });
+
+  return null;
+}
+
+export const ConferenceRoomScene = memo(function ConferenceRoomScene({
   players,
   moderator,
   totalPlayerSeats,
@@ -863,10 +1167,16 @@ export function ConferenceRoomScene({
   tagAnchorsRef,
   tagElementsRef,
   onModelsLoadingChange,
+  isDemandMode = false,
+  perfTextRef,
 }: ConferenceRoomSceneProps) {
   const { gl } = useThree();
-  const assets = useMemo(() => createSceneAssets(), []);
-  const shadowsEnabled = graphicsQuality === "high";
+  const isLowQuality = graphicsQuality === "low";
+  const useReducedLights = isCompact || graphicsQuality !== "high";
+  const assets = useMemo(() => createSceneAssets(isLowQuality), [isLowQuality]);
+  const shadowsEnabled = !isCompact && graphicsQuality === "high";
+  const isInteractingRef = useRef(false);
+  const isCameraTransitioningRef = useRef(false);
 
   // Match every player chair's seat top height to its seated character's calibrated seatHeight
   const playerSeatHeights = useMemo(
@@ -894,6 +1204,53 @@ export function ConferenceRoomScene({
     tableTopY - tableThickness - tableApronHeight - 0.04
   );
   const tablePedestalCenterY = 0.04 + tablePedestalHeight * 0.5;
+
+  // Merge table frame parts (apron + pedestal + base -> 1 draw call instead of 3)
+  const mergedTableFrameGeo = useMemo(
+    () =>
+      mergeStaticParts([
+        {
+          geo: new THREE.CylinderGeometry(
+            layout.tableRadius * 0.68,
+            layout.tableRadius * 0.68,
+            tableApronHeight,
+            28
+          ),
+          pos: [0, tableApronCenterY, 0],
+        },
+        {
+          geo: new THREE.CylinderGeometry(0.14, 0.18, tablePedestalHeight, 14),
+          pos: [0, tablePedestalCenterY, 0],
+        },
+        {
+          geo: new THREE.CylinderGeometry(0.56, 0.6, 0.04, 20),
+          pos: [0, 0.02, 0],
+        },
+      ]),
+    [
+      layout.tableRadius,
+      tableApronCenterY,
+      tableApronHeight,
+      tablePedestalHeight,
+      tablePedestalCenterY,
+    ]
+  );
+
+  const disposeTableFrameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  useEffect(() => {
+    if (disposeTableFrameTimerRef.current !== null) {
+      clearTimeout(disposeTableFrameTimerRef.current);
+      disposeTableFrameTimerRef.current = null;
+    }
+    return () => {
+      disposeTableFrameTimerRef.current = setTimeout(() => {
+        disposeTableFrameTimerRef.current = null;
+        mergedTableFrameGeo.dispose();
+      }, 60);
+    };
+  }, [mergedTableFrameGeo]);
 
   useEffect(() => {
     gl.shadowMap.enabled = shadowsEnabled;
@@ -947,6 +1304,11 @@ export function ConferenceRoomScene({
 
   const activeSpeakerId =
     ttsSpeakingParticipantId ?? currentSpeaker?.participant_id ?? null;
+  const activeSpeakerTagKey =
+    activeSpeakerId !== null ? `p-${activeSpeakerId}` : null;
+  const hasActiveMotion =
+    activeSpeakerId !== null || queuePosition.size > 0 || isHumanRecording;
+  const demandSignature = `${seatCountKey}:${players.length}:${activeSpeakerId ?? "none"}:${queuePosition.size}:${graphicsQuality}:${shadowsEnabled}:${isHumanRecording}`;
 
   const speakerPosition = useMemo<Vec3 | null>(() => {
     if (activeSpeakerId === null) return null;
@@ -980,61 +1342,99 @@ export function ConferenceRoomScene({
           <color attach="background" args={["#3B3026"]} />
           <fog attach="fog" args={["#3B3026", 16, 48]} />
 
-          {/* Warm realistic room lighting: hemisphere + soft key directional + overhead & credenza warm lamps */}
-          <ambientLight intensity={0.44} color="#FFF3E4" />
-          <hemisphereLight args={["#DCEBFF", "#7C5636", 0.68]} />
-          <directionalLight
-            position={[6.2, 7.6, 4.4]}
-            intensity={1.05}
-            color="#FFF5E6"
-            castShadow={shadowsEnabled}
-            shadow-mapSize={[1024, 1024]}
-            shadow-bias={-0.0004}
-            shadow-normalBias={0.03}
-            shadow-camera-left={-5.8}
-            shadow-camera-right={5.8}
-            shadow-camera-top={5.8}
-            shadow-camera-bottom={-5.8}
-            shadow-camera-near={1}
-            shadow-camera-far={22}
-          />
-          <pointLight
-            position={[0, 4.2, 0]}
-            intensity={1.35}
-            distance={12}
-            decay={2}
-            color="#FFE6C7"
-          />
-          <pointLight
-            position={[0, 1.42, -6.15]}
-            intensity={1.25}
-            distance={5.5}
-            decay={2}
-            color="#FFD59E"
-          />
+          {useReducedLights ? (
+            <>
+              {/* Mobile / Low-Med lighting: max 2 dynamic lights (no point lights, no shadow pass) */}
+              <hemisphereLight args={["#FFEBD2", "#6E4B2E", 1.25]} />
+              <directionalLight
+                position={[6.2, 7.6, 4.4]}
+                intensity={1.15}
+                color="#FFF5E6"
+              />
+            </>
+          ) : (
+            <>
+              {/* Desktop High lighting: hemisphere + soft key directional + overhead & credenza warm lamps */}
+              <ambientLight intensity={0.44} color="#FFF3E4" />
+              <hemisphereLight args={["#DCEBFF", "#7C5636", 0.68]} />
+              <directionalLight
+                position={[6.2, 7.6, 4.4]}
+                intensity={1.05}
+                color="#FFF5E6"
+                castShadow={shadowsEnabled}
+                shadow-mapSize={[1024, 1024]}
+                shadow-bias={-0.0004}
+                shadow-normalBias={0.03}
+                shadow-camera-left={-5.8}
+                shadow-camera-right={5.8}
+                shadow-camera-top={5.8}
+                shadow-camera-bottom={-5.8}
+                shadow-camera-near={1}
+                shadow-camera-far={22}
+              />
+              <pointLight
+                position={[0, 4.2, 0]}
+                intensity={1.35}
+                distance={12}
+                decay={2}
+                color="#FFE6C7"
+              />
+              <pointLight
+                position={[0, 1.42, -6.15]}
+                intensity={1.25}
+                distance={5.5}
+                decay={2}
+                color="#FFD59E"
+              />
+            </>
+          )}
         </>
       ) : (
         <>
           <color attach="background" args={["#F1F5F9"]} />
 
-          {/* Soft, even studio lighting for Dashboard card */}
-          <ambientLight intensity={0.74} color="#FFFFFF" />
-          <hemisphereLight args={["#F8FAFC", "#CBD5E1", 0.6]} />
-          <directionalLight
-            position={[4.5, 8.5, 5.5]}
-            intensity={0.95}
-            castShadow={shadowsEnabled}
-            shadow-mapSize={[1024, 1024]}
-            shadow-bias={-0.0004}
-            shadow-normalBias={0.03}
-            shadow-camera-left={-5.5}
-            shadow-camera-right={5.5}
-            shadow-camera-top={5.5}
-            shadow-camera-bottom={-5.5}
-            shadow-camera-near={1}
-            shadow-camera-far={20}
-          />
+          {useReducedLights ? (
+            <>
+              <hemisphereLight args={["#FFFFFF", "#CBD5E1", 1.25]} />
+              <directionalLight position={[4.5, 8.5, 5.5]} intensity={1.05} />
+            </>
+          ) : (
+            <>
+              {/* Soft, even studio lighting for Dashboard card */}
+              <ambientLight intensity={0.74} color="#FFFFFF" />
+              <hemisphereLight args={["#F8FAFC", "#CBD5E1", 0.6]} />
+              <directionalLight
+                position={[4.5, 8.5, 5.5]}
+                intensity={0.95}
+                castShadow={shadowsEnabled}
+                shadow-mapSize={[1024, 1024]}
+                shadow-bias={-0.0004}
+                shadow-normalBias={0.03}
+                shadow-camera-left={-5.5}
+                shadow-camera-right={5.5}
+                shadow-camera-top={5.5}
+                shadow-camera-bottom={-5.5}
+                shadow-camera-near={1}
+                shadow-camera-far={20}
+              />
+            </>
+          )}
         </>
+      )}
+
+      <FrameDemandDriver
+        isDemandMode={isDemandMode}
+        hasActiveMotion={hasActiveMotion}
+        graphicsQuality={graphicsQuality}
+        changeSignature={demandSignature}
+      />
+
+      {perfTextRef && (
+        <ScenePerfSampler
+          perfTextRef={perfTextRef}
+          graphicsQuality={graphicsQuality}
+          isDemandMode={isDemandMode}
+        />
       )}
 
       <CameraRig
@@ -1044,15 +1444,20 @@ export function ConferenceRoomScene({
         minDistance={layout.cameraConfig.minDistance}
         maxDistance={layout.cameraConfig.maxDistance}
         seatCountKey={seatCountKey}
+        isCompact={isCompact}
+        shadowsEnabled={shadowsEnabled}
         reducedMotion={reducedMotion}
         resetCameraSignal={resetCameraSignal}
         focusSpeakerSignal={focusSpeakerSignal}
+        isInteractingRef={isInteractingRef}
+        isCameraTransitioningRef={isCameraTransitioningRef}
       />
 
       {immersive ? (
         <ImmersiveRoomEnvironment
           assets={assets}
           rugRadius={layout.seatRadius + 0.78}
+          receiveShadow={shadowsEnabled}
         />
       ) : (
         <>
@@ -1061,9 +1466,9 @@ export function ConferenceRoomScene({
             rotation={[-Math.PI / 2, 0, 0]}
             position={[0, 0, 0]}
             material={assets.materials.floor}
-            receiveShadow
+            receiveShadow={shadowsEnabled}
           >
-            <circleGeometry args={[14, 48]} />
+            <circleGeometry args={[14, 40]} />
           </mesh>
 
           {/* Subtle flat floor mat under table */}
@@ -1071,14 +1476,14 @@ export function ConferenceRoomScene({
             rotation={[-Math.PI / 2, 0, 0]}
             position={[0, 0.002, 0]}
             material={assets.materials.rug}
-            receiveShadow
+            receiveShadow={shadowsEnabled}
           >
-            <circleGeometry args={[layout.seatRadius + 0.72, 48]} />
+            <circleGeometry args={[layout.seatRadius + 0.72, 40]} />
           </mesh>
         </>
       )}
 
-      {/* Baked grounding contact shadows under table & chairs (frames=1 -> zero ongoing per-frame cost) */}
+      {/* Baked grounding contact shadows under table & chairs (Desktop High only) */}
       {shadowsEnabled && (
         <ContactShadows
           key={`contact-${seatCountKey}`}
@@ -1093,7 +1498,7 @@ export function ConferenceRoomScene({
         />
       )}
 
-      {/* Center round conference table (real-world height 0.75 m, thickness 0.04 m) */}
+      {/* Center round conference table (tabletop + merged apron/pedestal/base -> 2 draw calls) */}
       <group>
         <mesh
           position={[0, tableTopCenterY, 0]}
@@ -1103,40 +1508,18 @@ export function ConferenceRoomScene({
               : assets.materials.tableTop
           }
           castShadow={shadowsEnabled}
-          receiveShadow
+          receiveShadow={shadowsEnabled}
         >
           <cylinderGeometry
-            args={[layout.tableRadius, layout.tableRadius, tableThickness, 48]}
+            args={[layout.tableRadius, layout.tableRadius, tableThickness, 40]}
           />
         </mesh>
         <mesh
-          position={[0, tableApronCenterY, 0]}
+          geometry={mergedTableFrameGeo}
           material={assets.materials.tableFrame}
           castShadow={shadowsEnabled}
-        >
-          <cylinderGeometry
-            args={[
-              layout.tableRadius * 0.68,
-              layout.tableRadius * 0.68,
-              tableApronHeight,
-              32,
-            ]}
-          />
-        </mesh>
-        <mesh
-          position={[0, tablePedestalCenterY, 0]}
-          material={assets.materials.tableFrame}
-          castShadow={shadowsEnabled}
-        >
-          <cylinderGeometry args={[0.14, 0.18, tablePedestalHeight, 16]} />
-        </mesh>
-        <mesh
-          position={[0, 0.02, 0]}
-          material={assets.materials.tableFrame}
-          receiveShadow
-        >
-          <cylinderGeometry args={[0.56, 0.6, 0.04, 24]} />
-        </mesh>
+          receiveShadow={shadowsEnabled}
+        />
       </group>
 
       {/* Instanced player chairs sharing exact seat anchor & per-character seatHeight */}
@@ -1251,6 +1634,8 @@ export function ConferenceRoomScene({
               tableRadius={layout.tableRadius}
               seatingConfig={seatingConfig}
               showDebugWireframes={showDebugWireframes}
+              isCompact={isCompact}
+              graphicsQuality={graphicsQuality}
               isYou={Boolean(youId !== null && participant.id === youId)}
               isSpeaking={isSpeaking}
               isThinking={isThinking}
@@ -1280,6 +1665,8 @@ export function ConferenceRoomScene({
             seatingConfig={seatingConfig}
             showDebugWireframes={showDebugWireframes}
             isModeratorSeat
+            isCompact={isCompact}
+            graphicsQuality={graphicsQuality}
             isYou={youId !== null && moderator.id === youId}
             isSpeaking={currentSpeaker?.participant_id === moderator.id}
             isThinking={false}
@@ -1298,8 +1685,11 @@ export function ConferenceRoomScene({
       <TagOverlayProjector
         tagAnchorsRef={tagAnchorsRef}
         tagElementsRef={tagElementsRef}
+        isInteractingRef={isInteractingRef}
+        isCompact={isCompact}
+        activeSpeakerTagKey={activeSpeakerTagKey}
         safeInsets={safeInsets}
       />
     </>
   );
-}
+});

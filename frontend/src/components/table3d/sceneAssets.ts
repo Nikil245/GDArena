@@ -37,34 +37,38 @@ export interface SceneGeometries {
   modNotepad: THREE.BoxGeometry;
 }
 
+export type SceneSurfaceMaterial =
+  | THREE.MeshStandardMaterial
+  | THREE.MeshLambertMaterial;
+
 export interface StaticSceneMaterials {
-  floor: THREE.MeshStandardMaterial;
-  rug: THREE.MeshStandardMaterial;
-  warmWoodFloor: THREE.MeshStandardMaterial;
-  warmRug: THREE.MeshStandardMaterial;
-  warmTableTop: THREE.MeshStandardMaterial;
-  wallWood: THREE.MeshStandardMaterial;
-  wallTrim: THREE.MeshStandardMaterial;
-  ceiling: THREE.MeshStandardMaterial;
-  windowFrame: THREE.MeshStandardMaterial;
-  windowPane: THREE.MeshStandardMaterial;
-  cabinetWood: THREE.MeshStandardMaterial;
-  lampBrass: THREE.MeshStandardMaterial;
-  lampShade: THREE.MeshStandardMaterial;
-  bookAccentA: THREE.MeshStandardMaterial;
-  bookAccentB: THREE.MeshStandardMaterial;
-  tableTop: THREE.MeshStandardMaterial;
-  tableFrame: THREE.MeshStandardMaterial;
-  chairFrame: THREE.MeshStandardMaterial;
-  chairWood: THREE.MeshStandardMaterial;
-  chairCushion: THREE.MeshStandardMaterial;
-  modChairCushion: THREE.MeshStandardMaterial;
-  modDeskTop: THREE.MeshStandardMaterial;
-  notepadPaper: THREE.MeshStandardMaterial;
-  collar: THREE.MeshStandardMaterial;
-  eye: THREE.MeshStandardMaterial;
-  mouth: THREE.MeshStandardMaterial;
-  shoe: THREE.MeshStandardMaterial;
+  floor: SceneSurfaceMaterial;
+  rug: SceneSurfaceMaterial;
+  warmWoodFloor: SceneSurfaceMaterial;
+  warmRug: SceneSurfaceMaterial;
+  warmTableTop: SceneSurfaceMaterial;
+  wallWood: SceneSurfaceMaterial;
+  wallTrim: SceneSurfaceMaterial;
+  ceiling: SceneSurfaceMaterial;
+  windowFrame: SceneSurfaceMaterial;
+  windowPane: SceneSurfaceMaterial;
+  cabinetWood: SceneSurfaceMaterial;
+  lampBrass: SceneSurfaceMaterial;
+  lampShade: SceneSurfaceMaterial;
+  bookAccentA: SceneSurfaceMaterial;
+  bookAccentB: SceneSurfaceMaterial;
+  tableTop: SceneSurfaceMaterial;
+  tableFrame: SceneSurfaceMaterial;
+  chairFrame: SceneSurfaceMaterial;
+  chairWood: SceneSurfaceMaterial;
+  chairCushion: SceneSurfaceMaterial;
+  modChairCushion: SceneSurfaceMaterial;
+  modDeskTop: SceneSurfaceMaterial;
+  notepadPaper: SceneSurfaceMaterial;
+  collar: SceneSurfaceMaterial;
+  eye: SceneSurfaceMaterial;
+  mouth: SceneSurfaceMaterial;
+  shoe: SceneSurfaceMaterial;
   speakingRing: THREE.MeshBasicMaterial;
   thinkingRing: THREE.MeshBasicMaterial;
 }
@@ -72,11 +76,11 @@ export interface StaticSceneMaterials {
 export interface SceneAssets {
   geometries: SceneGeometries;
   materials: StaticSceneMaterials;
-  getMat: (color: string, roughness?: number) => THREE.MeshStandardMaterial;
+  getMat: (color: string, roughness?: number) => SceneSurfaceMaterial;
   dispose: () => void;
 }
 
-export function createSceneAssets(): SceneAssets {
+export function createSceneAssets(simplified = false): SceneAssets {
   const geometries: SceneGeometries = {
     // Real-world conference chair proportions (width 0.44m, depth 0.42m, cushion 0.045m)
     chairSeat: new THREE.BoxGeometry(0.44, 0.045, 0.42),
@@ -131,144 +135,174 @@ export function createSceneAssets(): SceneAssets {
     modNotepad: new THREE.BoxGeometry(0.22, 0.012, 0.28),
   };
 
+  const makeMat = (params: {
+    color: string;
+    roughness: number;
+    metalness?: number;
+    emissive?: string;
+    emissiveIntensity?: number;
+  }): SceneSurfaceMaterial => {
+    const emissiveProps =
+      params.emissive !== undefined
+        ? {
+            emissive: params.emissive,
+            ...(params.emissiveIntensity !== undefined
+              ? { emissiveIntensity: params.emissiveIntensity }
+              : {}),
+          }
+        : {};
+    if (simplified) {
+      return new THREE.MeshLambertMaterial({
+        color: params.color,
+        ...emissiveProps,
+      });
+    }
+    return new THREE.MeshStandardMaterial({
+      color: params.color,
+      roughness: params.roughness,
+      metalness: params.metalness ?? 0,
+      ...emissiveProps,
+    });
+  };
+
   const materials: StaticSceneMaterials = {
-    floor: new THREE.MeshStandardMaterial({
+    floor: makeMat({
       color: "#E6EBF1",
       roughness: 0.94,
       metalness: 0.0,
     }),
-    rug: new THREE.MeshStandardMaterial({
+    rug: makeMat({
       color: "#DDE4EC",
       roughness: 0.96,
       metalness: 0.0,
     }),
-    warmWoodFloor: new THREE.MeshStandardMaterial({
+    warmWoodFloor: makeMat({
       color: "#8D633E",
       roughness: 0.86,
       metalness: 0.04,
     }),
-    warmRug: new THREE.MeshStandardMaterial({
+    warmRug: makeMat({
       color: "#765031",
       roughness: 0.95,
       metalness: 0.0,
     }),
-    warmTableTop: new THREE.MeshStandardMaterial({
+    warmTableTop: makeMat({
       color: "#D8C4A8",
       roughness: 0.72,
       metalness: 0.04,
     }),
-    wallWood: new THREE.MeshStandardMaterial({
+    wallWood: makeMat({
       color: "#5C4736",
       roughness: 0.9,
       metalness: 0.02,
     }),
-    wallTrim: new THREE.MeshStandardMaterial({
+    wallTrim: makeMat({
       color: "#433326",
       roughness: 0.86,
       metalness: 0.04,
     }),
-    ceiling: new THREE.MeshStandardMaterial({
+    ceiling: makeMat({
       color: "#463B31",
       roughness: 0.96,
       metalness: 0.0,
     }),
-    windowFrame: new THREE.MeshStandardMaterial({
+    windowFrame: makeMat({
       color: "#222831",
       roughness: 0.65,
       metalness: 0.18,
     }),
-    windowPane: new THREE.MeshStandardMaterial({
+    windowPane: makeMat({
       color: "#C4DCF2",
       emissive: "#A7CBEB",
       emissiveIntensity: 0.55,
       roughness: 0.35,
       metalness: 0.05,
     }),
-    cabinetWood: new THREE.MeshStandardMaterial({
+    cabinetWood: makeMat({
       color: "#4B3829",
       roughness: 0.82,
       metalness: 0.05,
     }),
-    lampBrass: new THREE.MeshStandardMaterial({
+    lampBrass: makeMat({
       color: "#8C6F47",
       roughness: 0.45,
       metalness: 0.5,
     }),
-    lampShade: new THREE.MeshStandardMaterial({
+    lampShade: makeMat({
       color: "#FFF2D6",
       emissive: "#FFDCA0",
       emissiveIntensity: 0.85,
       roughness: 0.6,
       metalness: 0.0,
     }),
-    bookAccentA: new THREE.MeshStandardMaterial({
+    bookAccentA: makeMat({
       color: "#1E3A8A",
       roughness: 0.85,
       metalness: 0.02,
     }),
-    bookAccentB: new THREE.MeshStandardMaterial({
+    bookAccentB: makeMat({
       color: "#7C2D12",
       roughness: 0.85,
       metalness: 0.02,
     }),
-    tableTop: new THREE.MeshStandardMaterial({
+    tableTop: makeMat({
       color: "#C9B59C",
       roughness: 0.78,
       metalness: 0.04,
     }),
-    tableFrame: new THREE.MeshStandardMaterial({
+    tableFrame: makeMat({
       color: "#64748B",
       roughness: 0.72,
       metalness: 0.12,
     }),
-    chairFrame: new THREE.MeshStandardMaterial({
+    chairFrame: makeMat({
       color: "#475569",
       roughness: 0.72,
       metalness: 0.15,
     }),
     // Warm walnut wood frame/legs that contrast cleanly with floor & fabric upholstery
-    chairWood: new THREE.MeshStandardMaterial({
+    chairWood: makeMat({
       color: "#4A3423",
       roughness: 0.76,
       metalness: 0.04,
     }),
     // Soft slate-blue upholstered fabric clearly visible against warm wood floor & room
-    chairCushion: new THREE.MeshStandardMaterial({
+    chairCushion: makeMat({
       color: "#5A7188",
       roughness: 0.9,
       metalness: 0.0,
     }),
-    modChairCushion: new THREE.MeshStandardMaterial({
+    modChairCushion: makeMat({
       color: "#3F536B",
       roughness: 0.88,
       metalness: 0.0,
     }),
-    modDeskTop: new THREE.MeshStandardMaterial({
+    modDeskTop: makeMat({
       color: "#B8A287",
       roughness: 0.8,
       metalness: 0.04,
     }),
-    notepadPaper: new THREE.MeshStandardMaterial({
+    notepadPaper: makeMat({
       color: "#F8FAFC",
       roughness: 0.95,
       metalness: 0.0,
     }),
-    collar: new THREE.MeshStandardMaterial({
+    collar: makeMat({
       color: "#F8FAFC",
       roughness: 0.88,
       metalness: 0.0,
     }),
-    eye: new THREE.MeshStandardMaterial({
+    eye: makeMat({
       color: "#1E293B",
       roughness: 0.5,
       metalness: 0.0,
     }),
-    mouth: new THREE.MeshStandardMaterial({
+    mouth: makeMat({
       color: "#5C2B2B",
       roughness: 0.85,
       metalness: 0.0,
     }),
-    shoe: new THREE.MeshStandardMaterial({
+    shoe: makeMat({
       color: "#1E293B",
       roughness: 0.82,
       metalness: 0.05,
@@ -285,16 +319,16 @@ export function createSceneAssets(): SceneAssets {
     }),
   };
 
-  const pooledMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  const pooledMaterials = new Map<string, SceneSurfaceMaterial>();
 
   const getMat = (
     color: string,
     roughness = 0.84
-  ): THREE.MeshStandardMaterial => {
-    const key = `${color}:${roughness.toFixed(2)}`;
+  ): SceneSurfaceMaterial => {
+    const key = `${simplified ? "lambert" : "std"}:${color}:${roughness.toFixed(2)}`;
     const existing = pooledMaterials.get(key);
     if (existing) return existing;
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = makeMat({
       color,
       roughness,
       metalness: 0.02,

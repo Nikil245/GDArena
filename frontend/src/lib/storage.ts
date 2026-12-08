@@ -182,9 +182,33 @@ export function saveRotateHintDismissed(): void {
   }
 }
 
+export function detectDefaultGraphicsQuality(
+  isCompactDevice: boolean,
+  deviceMemory?: number,
+  hardwareConcurrency?: number
+): GraphicsQuality {
+  if (isCompactDevice) return "low";
+  if (
+    (typeof deviceMemory === "number" && deviceMemory > 0 && deviceMemory <= 4) ||
+    (typeof hardwareConcurrency === "number" &&
+      hardwareConcurrency > 0 &&
+      hardwareConcurrency <= 4)
+  ) {
+    return "medium";
+  }
+  return "high";
+}
+
 export function loadGraphicsQuality(isCompactDevice: boolean): GraphicsQuality {
-  const fallback: GraphicsQuality = isCompactDevice ? "low" : "high";
-  if (!isBrowser()) return fallback;
+  if (!isBrowser()) {
+    return detectDefaultGraphicsQuality(isCompactDevice);
+  }
+  const nav = window.navigator as Navigator & { deviceMemory?: number };
+  const fallback = detectDefaultGraphicsQuality(
+    isCompactDevice,
+    nav.deviceMemory,
+    nav.hardwareConcurrency
+  );
   try {
     const raw = window.localStorage.getItem(GRAPHICS_QUALITY_KEY);
     if (raw === "low" || raw === "medium" || raw === "high") return raw;

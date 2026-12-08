@@ -3,6 +3,7 @@ import { computeTableLayout } from "../../components/table3d/layout";
 import { computeMobileViewport } from "../../hooks/useIsMobile";
 import { revealSubtitleText } from "../subtitles";
 import {
+  detectDefaultGraphicsQuality,
   loadGraphicsQuality,
   loadRoomLayoutMode,
   saveGraphicsQuality,
@@ -98,6 +99,13 @@ it("defaults graphics quality to low on compact devices and high on desktop safe
   assert.equal(loadGraphicsQuality(false), "high");
   saveGraphicsQuality("medium");
   assert.equal(loadGraphicsQuality(false), "high");
+});
+
+it("detects default quality tier from device capabilities", () => {
+  assert.equal(detectDefaultGraphicsQuality(true, 8, 8), "low");
+  assert.equal(detectDefaultGraphicsQuality(false, 4, 8), "medium");
+  assert.equal(detectDefaultGraphicsQuality(false, 8, 4), "medium");
+  assert.equal(detectDefaultGraphicsQuality(false, 8, 8), "high");
 });
 
 it("classifies portrait mobile, landscape mobile, and desktop viewports accurately", () => {

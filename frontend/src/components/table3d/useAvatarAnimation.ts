@@ -18,6 +18,7 @@ import {
   ZERO_LIP_SYNC,
   type LipSyncWeights,
 } from "@/lib/lipSync";
+import type { GraphicsQuality } from "@/lib/storage";
 import type { Vec3 } from "./layout";
 
 interface BoneBindInfo {
@@ -673,6 +674,8 @@ export interface UseAvatarAnimationOptions {
   idlePhase: number;
   idleSpeed: number;
   reducedMotion: boolean;
+  animationQuality?: GraphicsQuality;
+  isCompact?: boolean;
 }
 
 export interface AvatarRigHandles {
@@ -705,6 +708,8 @@ export function useAvatarAnimation({
   idlePhase,
   idleSpeed,
   reducedMotion,
+  animationQuality = "high",
+  isCompact = false,
 }: UseAvatarAnimationOptions): AvatarRigHandles {
   // 1. Capture immutable standing bind pose once per cloned GLB instance
   const bindPose = useMemo(
@@ -1372,8 +1377,34 @@ export function useAvatarAnimation({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHandRaised, isSpeaking, reducedMotion, participantId, rig]);
 
+  const frameAccumRef = useRef(0);
+
   useFrame((state, delta) => {
-    const dt = Math.min(delta, 0.05);
+    const isAnimatedSeat = isSpeaking || isThinking || isHandRaised;
+    let dt = Math.min(delta, 0.05);
+
+    // Throttle idle background avatars on mobile & Low/Medium tiers (~12 Hz Low, ~24 Hz Med/compact High)
+    if (!isAnimatedSeat) {
+      const minStep =
+        animationQuality === "low"
+          ? 1 / 12
+          : animationQuality === "medium" || isCompact
+          ? 1 / 24
+          : 0;
+      if (minStep > 0) {
+        frameAccumRef.current += delta;
+        if (frameAccumRef.current < minStep) {
+          return;
+        }
+        dt = Math.min(frameAccumRef.current, 0.12);
+        frameAccumRef.current = 0;
+      } else {
+        frameAccumRef.current = 0;
+      }
+    } else {
+      frameAccumRef.current = 0;
+    }
+
     const t = state.clock.getElapsedTime();
     const st = animStateRef.current;
 
@@ -1417,28 +1448,36 @@ export function useAvatarAnimation({
       }
     }
 
-    // 3. Multi-band lip-sync (AI voices + local user mic + procedural fallback)
-    let lipTarget: LipSyncWeights = ZERO_LIP_SYNC;
-    if (isSpeaking) {
-      if (isAi) {
-        const bands = sampleAudioBands("ai");
-        lipTarget = bands.available
-          ? audioBandsToLipSyncTarget(bands)
-          : proceduralLipSyncTarget(t, idlePhase);
-      } else if (isYou) {
-        if (isHumanRecording) {
-          const bands = sampleAudioBands("mic");
+    // 3. Multi-band lip-sync (short-circuit when idle & mouth already closed)
+    if (
+      isSpeaking ||
+      st.lipSync.jawOpen > 0.001 ||
+      st.lipSync.visemeAa > 0.001 ||
+      st.lipSync.visemeOh > 0.001 ||
+      st.lipSync.visemeEe > 0.001
+    ) {
+      let lipTarget: LipSyncWeights = ZERO_LIP_SYNC;
+      if (isSpeaking) {
+        if (isAi) {
+          const bands = sampleAudioBands("ai");
           lipTarget = bands.available
             ? audioBandsToLipSyncTarget(bands)
             : proceduralLipSyncTarget(t, idlePhase);
+        } else if (isYou) {
+          if (isHumanRecording) {
+            const bands = sampleAudioBands("mic");
+            lipTarget = bands.available
+              ? audioBandsToLipSyncTarget(bands)
+              : proceduralLipSyncTarget(t, idlePhase);
+          } else {
+            lipTarget = ZERO_LIP_SYNC;
+          }
         } else {
-          lipTarget = ZERO_LIP_SYNC;
+          lipTarget = proceduralLipSyncTarget(t, idlePhase);
         }
-      } else {
-        lipTarget = proceduralLipSyncTarget(t, idlePhase);
       }
+      st.lipSync = smoothLipSyncWeights(st.lipSync, lipTarget, dt);
     }
-    st.lipSync = smoothLipSyncWeights(st.lipSync, lipTarget, dt);
 
     // 4. Blinking (random 2–6 s interval, ~140 ms close/open)
     let blinkWeight = 0;
@@ -1643,9 +1682,10 @@ export function useAvatarAnimation({
     st.browLift = THREE.MathUtils.damp(st.browLift, targetBrow, 9, dt);
     st.smile = THREE.MathUtils.damp(st.smile, targetSmile, 3.5, dt);
 
-    // 7. Apply morph targets across head & synchronized lower teeth
+    // 7. Apply morph targets across visible head & synchronized lower teeth
     for (let i = 0; i < rig.morphBindings.length; i += 1) {
       const { mesh, indices } = rig.morphBindings[i];
+      if (!mesh.visible) continue;
       const inf = mesh.morphTargetInfluences;
       if (!inf) continue;
 

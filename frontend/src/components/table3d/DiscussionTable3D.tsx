@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AdaptiveDpr,
+  AdaptiveEvents,
+  PerformanceMonitor,
+} from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Loader2 } from "lucide-react";
 import * as THREE from "three";
@@ -43,6 +48,7 @@ export interface DiscussionTable3DProps {
   safeInsets?: TagSafeInsets;
   scoreToasts?: ReadonlyMap<number, string>;
   onWebGLFailure?: () => void;
+  onAutoDowngradeQuality?: () => void;
 }
 
 export function DiscussionTable3D({
@@ -64,6 +70,7 @@ export function DiscussionTable3D({
   safeInsets,
   scoreToasts,
   onWebGLFailure,
+  onAutoDowngradeQuality,
 }: DiscussionTable3DProps) {
   const [isTabVisible, setIsTabVisible] = useState<boolean>(() =>
     typeof document === "undefined"
@@ -72,6 +79,7 @@ export function DiscussionTable3D({
   );
   const [modelsLoading, setModelsLoading] = useState(false);
   const [seatDebugEnabled, setSeatDebugEnabled] = useState(false);
+  const [perfDebugEnabled, setPerfDebugEnabled] = useState(false);
   const [seatingConfig, setSeatingConfig] = useState<SeatingConfig>(
     () => DEFAULT_SEATING_CONFIG
   );
@@ -79,14 +87,21 @@ export function DiscussionTable3D({
   const cleanupContextListenerRef = useRef<(() => void) | null>(null);
   const tagAnchorsRef = useRef<TagAnchorMap>(new Map());
   const tagElementsRef = useRef<TagElementMap>(new Map());
+  const perfTextRef = useRef<HTMLPreElement | null>(null);
 
-  // Dev-only `?debug=seat` query parameter enables live seating tuner & gizmos
+  // `?debug=1` shows lightweight FPS/draw-call/triangle telemetry; dev-only `?debug=seat` opens seat tuner
   useEffect(() => {
-    if (process.env.NODE_ENV === "production" || typeof window === "undefined") {
+    if (typeof window === "undefined") {
       return;
     }
     const params = new URLSearchParams(window.location.search);
-    if (params.get("debug") === "seat") {
+    if (params.get("debug") === "1") {
+      setPerfDebugEnabled(true);
+    }
+    if (
+      process.env.NODE_ENV !== "production" &&
+      params.get("debug") === "seat"
+    ) {
       setSeatDebugEnabled(true);
       setShowDebugWireframes(true);
     }
@@ -94,6 +109,8 @@ export function DiscussionTable3D({
 
   const resolvedQuality: GraphicsQuality =
     graphicsQuality ?? (isCompact ? "low" : "high");
+  const useDemandLoop = isCompact || resolvedQuality !== "high";
+  const allowAntialias = !isCompact && resolvedQuality === "high";
 
   const handleModelsLoadingChange = useCallback((loading: boolean) => {
     setModelsLoading(loading);
@@ -280,8 +297,8 @@ export function DiscussionTable3D({
   ]);
 
   const containerClasses = immersive
-    ? "relative h-full w-full overflow-hidden bg-[#3B3026]"
-    : "relative h-[270px] w-full overflow-hidden rounded border border-slate-200 bg-slate-100 sm:h-[430px] lg:h-[470px]";
+    ? "relative h-full w-full touch-none overflow-hidden bg-[#3B3026] select-none"
+    : "relative h-[270px] w-full touch-none overflow-hidden rounded border border-slate-200 bg-slate-100 select-none sm:h-[430px] lg:h-[470px]";
 
   return (
     <div className={containerClasses}>
@@ -293,8 +310,15 @@ export function DiscussionTable3D({
             ? [1, 1.25]
             : [1, 1]
         }
-        shadows={resolvedQuality === "high"}
-        frameloop={isTabVisible && !paused ? "always" : "never"}
+        shadows={!isCompact && resolvedQuality === "high"}
+        frameloop={
+          !isTabVisible || paused
+            ? "never"
+            : useDemandLoop
+            ? "demand"
+            : "always"
+        }
+        performance={{ min: isCompact ? 0.55 : 0.75, debounce: 180 }}
         camera={{
           fov: immersive ? (isCompact ? 46 : 42) : 44,
           near: 0.05,
@@ -302,8 +326,8 @@ export function DiscussionTable3D({
           position: initialCameraPos,
         }}
         gl={{
-          antialias: true,
-          powerPreference: "default",
+          antialias: allowAntialias,
+          powerPreference: "high-performance",
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.04,
           outputColorSpace: THREE.SRGBColorSpace,
@@ -311,6 +335,7 @@ export function DiscussionTable3D({
         onCreated={({ gl }) => {
           cleanupContextListenerRef.current?.();
           const canvas = gl.domElement;
+          canvas.style.touchAction = "none";
           const handleContextLost = (event: Event) => {
             event.preventDefault();
             onWebGLFailure?.();
@@ -321,6 +346,15 @@ export function DiscussionTable3D({
           };
         }}
       >
+        <AdaptiveDpr pixelated />
+        <AdaptiveEvents />
+        {!useDemandLoop && onAutoDowngradeQuality && (
+          <PerformanceMonitor
+            bounds={() => [40, 55]}
+            flipflops={2}
+            onDecline={onAutoDowngradeQuality}
+          />
+        )}
         <ConferenceRoomScene
           players={players}
           moderator={moderator}
@@ -345,6 +379,8 @@ export function DiscussionTable3D({
           tagAnchorsRef={tagAnchorsRef}
           tagElementsRef={tagElementsRef}
           onModelsLoadingChange={handleModelsLoadingChange}
+          isDemandMode={useDemandLoop}
+          perfTextRef={perfDebugEnabled ? perfTextRef : undefined}
         />
       </Canvas>
 
@@ -353,6 +389,20 @@ export function DiscussionTable3D({
         tagElementsRef={tagElementsRef}
         immersive={immersive}
       />
+
+      {perfDebugEnabled && (
+        <pre
+          ref={perfTextRef}
+          aria-hidden="true"
+          className={
+            immersive
+              ? "pointer-events-none absolute bottom-[120px] left-3 z-30 rounded-[8px] border border-white/20 bg-slate-950/85 px-2.5 py-1.5 font-mono text-[10px] leading-snug text-emerald-300"
+              : "pointer-events-none absolute right-2.5 top-2.5 z-30 rounded border border-slate-700 bg-slate-950/85 px-2.5 py-1.5 font-mono text-[10px] leading-snug text-emerald-300"
+          }
+        >
+          {`Perf sampling… (${useDemandLoop ? "demand" : "60fps"} | ${resolvedQuality})`}
+        </pre>
+      )}
 
       {seatDebugEnabled && (
         <SeatDebugPanel

@@ -107,6 +107,13 @@ export function RoundTable({
     });
   }, []);
 
+  const handleAutoDowngradeQuality = useCallback(() => {
+    setGraphicsQuality((prev) => {
+      if (prev === "low") return prev;
+      return prev === "high" ? "medium" : "low";
+    });
+  }, []);
+
   const handleSceneFailure = useCallback(() => {
     setSceneFailed(true);
   }, []);
@@ -295,6 +302,7 @@ export function RoundTable({
                   resetCameraSignal={resetCameraSignal}
                   focusSpeakerSignal={focusSpeakerSignal}
                   onWebGLFailure={handleSceneFailure}
+                  onAutoDowngradeQuality={handleAutoDowngradeQuality}
                 />
               </Table3DErrorBoundary>
             </div>
