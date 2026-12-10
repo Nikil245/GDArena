@@ -1,0 +1,92 @@
+{
+  "files": {
+    "/landing/audio/ai-voice-sample.mp3": {
+      "v": "0c07172b34"
+    },
+    "/landing/brand/logo-full-light.svg": {
+      "v": "a078abf753"
+    },
+    "/landing/brand/logo-full.svg": {
+      "v": "c03f34e3c1"
+    },
+    "/landing/brand/logo-mark.svg": {
+      "v": "9be9da79af"
+    },
+    "/landing/mobile/m-01-setup.webp": {
+      "v": "fc0bfa7250",
+      "width": 434,
+      "height": 898
+    },
+    "/landing/mobile/m-02-room.webp": {
+      "v": "5343ad64e1",
+      "width": 433,
+      "height": 898
+    },
+    "/landing/mobile/m-03-results.webp": {
+      "v": "001981a1ae",
+      "width": 433,
+      "height": 898
+    },
+    "/landing/screens/01-room-3d.webp": {
+      "v": "3b23585a6c",
+      "width": 1920,
+      "height": 1116
+    },
+    "/landing/screens/02-setup.webp": {
+      "v": "a9876535c6",
+      "width": 1920,
+      "height": 1122
+    },
+    "/landing/screens/03-join-mic-check.webp": {
+      "v": "cafa8c32e1",
+      "width": 1920,
+      "height": 1122
+    },
+    "/landing/screens/04-lobby.webp": {
+      "v": "0bb2479cab",
+      "width": 1920,
+      "height": 1116
+    },
+    "/landing/screens/05-room-2d.webp": {
+      "v": "f546ca27b2",
+      "width": 1920,
+      "height": 1116
+    },
+    "/landing/screens/06-transcript-scores.webp": {
+      "v": "94976e8194",
+      "width": 494,
+      "height": 553
+    },
+    "/landing/screens/07-leaderboard.webp": {
+      "v": "1bfec41ae2",
+      "width": 494,
+      "height": 473
+    },
+    "/landing/screens/08-moderator-panel.webp": {
+      "v": "ddac3f7186",
+      "width": 494,
+      "height": 637
+    },
+    "/landing/screens/09-results.webp": {
+      "v": "4412dc2868",
+      "width": 1918,
+      "height": 1114
+    },
+    "/landing/screens/10-mic-recording.webp": {
+      "v": "3071ed65fd",
+      "width": 1918,
+      "height": 1114
+    },
+    "/landing/video/hero-loop.mp4": {
+      "v": "02f14d92a3"
+    },
+    "/landing/video/hero-loop.webm": {
+      "v": "0dd45645ee"
+    },
+    "/landing/video/hero-poster.jpg": {
+      "v": "3f79187067",
+      "width": 1280,
+      "height": 800
+    }
+  }
+}

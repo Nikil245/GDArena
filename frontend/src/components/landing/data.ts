@@ -1,3 +1,5 @@
+import { landingImage, landingSrc } from "@/lib/landingAssets";
+
 export const SITE_LINKS = {
   productName: "GDArena",
   tagline: "Practise group discussions with an AI panel, anytime.",
@@ -44,9 +46,7 @@ export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
       "Enter a custom topic or let the server pick from 37 built-in prompts across four categories. Choose 2 to 10 seats, a session length (10 minutes by default), and an optional per-turn cap.",
     caption: "Room setup at /create — empty seats fill automatically with AI personas when started.",
     image: {
-      src: "/landing/screens/02-setup.webp",
-      width: 1920,
-      height: 1122,
+      ...landingImage("/landing/screens/02-setup.webp"),
       alt: "GDArena room setup form showing custom or bank topic selection, 2 to 10 participant seats, 10-minute default duration, optional per-turn limit, and a quick-join room code panel.",
     },
     windowTitle: "gdarena / create",
@@ -58,9 +58,7 @@ export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
       "Raise your hand to join the live queue. When the floor opens for you, click to record with your microphone—Groq Whisper transcribes your turn automatically, with a text fallback always ready.",
     caption: "Live 3D conference room while recording a spoken turn via the browser microphone.",
     image: {
-      src: "/landing/screens/10-mic-recording.webp",
-      width: 1920,
-      height: 1120,
+      ...landingImage("/landing/screens/10-mic-recording.webp"),
       alt: "GDArena live 3D discussion table while the human participant holds the floor with the red Stop and Submit microphone recording bar active, alongside the live transcript and leaderboard.",
     },
     windowTitle: "gdarena / room",
@@ -72,9 +70,7 @@ export const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
       "Every completed turn is evaluated in the background across Relevance, Clarity, Content, and Teamwork. When the timer finishes, review the final leaderboard, Best Performer, strengths, and improvements.",
     caption: "Session results screen with per-criterion averages, individual feedback, and full transcript.",
     image: {
-      src: "/landing/screens/09-results.webp",
-      width: 1920,
-      height: 1122,
+      ...landingImage("/landing/screens/09-results.webp"),
       alt: "GDArena session results screen displaying the Best Performer card, Final Leaderboard with Relevance, Clarity, Content, and Teamwork averages, and per-participant evaluation cards.",
     },
     windowTitle: "gdarena / results",
@@ -108,9 +104,7 @@ export const MINUTE_BY_MINUTE_STEPS: readonly StoryStep[] = [
     detail: "2 to 10 seats · 10:00 default timer · Audio unlocked on join",
     windowTitle: "gdarena / lobby",
     image: {
-      src: "/landing/screens/04-lobby.webp",
-      width: 1920,
-      height: 1118,
+      ...landingImage("/landing/screens/04-lobby.webp"),
       alt: "GDArena session lobby showing the chosen topic, 10-minute session length, joined host, and 3D table preview with five seats marked AI on start.",
     },
   },
@@ -124,9 +118,7 @@ export const MINUTE_BY_MINUTE_STEPS: readonly StoryStep[] = [
     detail: "Server-authoritative queue · Hand #1 and #2 tags over avatars",
     windowTitle: "gdarena / 3d table",
     image: {
-      src: "/landing/screens/01-room-3d.webp",
-      width: 1920,
-      height: 1118,
+      ...landingImage("/landing/screens/01-room-3d.webp"),
       alt: "GDArena 3D discussion room with Meera marked Speaking, Rohan and Vikram queued as Hand #1 and Hand #2, live countdown timers, and the Raise Hand control.",
     },
   },
@@ -140,9 +132,7 @@ export const MINUTE_BY_MINUTE_STEPS: readonly StoryStep[] = [
     detail: "Auto-stops near turn timeout · 60s default floor limit",
     windowTitle: "gdarena / recording",
     image: {
-      src: "/landing/screens/10-mic-recording.webp",
-      width: 1920,
-      height: 1120,
+      ...landingImage("/landing/screens/10-mic-recording.webp"),
       alt: "Active human speaker recording a microphone turn in GDArena with the red Recording bar, Yield Turn option, and live turn limit countdown.",
     },
   },
@@ -156,9 +146,7 @@ export const MINUTE_BY_MINUTE_STEPS: readonly StoryStep[] = [
     detail: "Groq Orpheus WAV + Edge TTS MP3 fallback · 3D/2D view toggle",
     windowTitle: "gdarena / 2d view",
     image: {
-      src: "/landing/screens/05-room-2d.webp",
-      width: 1920,
-      height: 1120,
+      ...landingImage("/landing/screens/05-room-2d.webp"),
       alt: "GDArena 2D table view toggled inside a running room showing Vikram speaking with Data-Driven Thinker label, Ananya and Rohan queued, and recent scored turns.",
     },
   },
@@ -172,9 +160,7 @@ export const MINUTE_BY_MINUTE_STEPS: readonly StoryStep[] = [
     detail: "Non-blocking async evaluation · Real-time leaderboard",
     windowTitle: "gdarena / live transcript",
     image: {
-      src: "/landing/screens/06-transcript-scores.webp",
-      width: 570,
-      height: 486,
+      ...landingImage("/landing/screens/06-transcript-scores.webp"),
       alt: "Live transcript card showing Arjun's turn scored 8 out of 10 with Relevance 9, Clarity 8, Content 8, Teamwork 7, and a one-line assessment comment.",
     },
   },
@@ -188,9 +174,7 @@ export const MINUTE_BY_MINUTE_STEPS: readonly StoryStep[] = [
     detail: "Best Performer · Per-participant feedback · Full transcript",
     windowTitle: "gdarena / report",
     image: {
-      src: "/landing/screens/09-results.webp",
-      width: 1920,
-      height: 1122,
+      ...landingImage("/landing/screens/09-results.webp"),
       alt: "Completed GDArena session results screen with Best Performer summary, ranked Final Leaderboard across all four criteria, and individual evaluation cards.",
     },
   },
@@ -320,7 +304,7 @@ export const AI_PERSONAS: readonly PersonaCardData[] = [
 ];
 
 export const AUDIO_SAMPLE = {
-  src: "/landing/audio/ai-voice-sample.mp3",
+  src: landingSrc("/landing/audio/ai-voice-sample.mp3"),
   speakerName: "Vikram",
   personaLabel: "Data-Driven Thinker",
   durationSeconds: 22,
@@ -412,23 +396,17 @@ export const FEATURES_LIST: readonly FeatureItem[] = [
 
 export const MOBILE_SCREENS = [
   {
-    src: "/landing/mobile/m-01-setup.webp",
-    width: 399,
-    height: 705,
+    ...landingImage("/landing/mobile/m-01-setup.webp"),
     label: "Room setup",
     alt: "GDArena mobile room setup screen showing custom topic input and participant seat selector.",
   },
   {
-    src: "/landing/mobile/m-02-room.webp",
-    width: 399,
-    height: 705,
+    ...landingImage("/landing/mobile/m-02-room.webp"),
     label: "Live 3D room",
     alt: "GDArena mobile live discussion room with countdown timers, 3D/2D toggle, and four seated participants.",
   },
   {
-    src: "/landing/mobile/m-03-results.webp",
-    width: 399,
-    height: 705,
+    ...landingImage("/landing/mobile/m-03-results.webp"),
     label: "Final report",
     alt: "GDArena mobile session results screen showing Best Performer, Final Leaderboard, and evaluation notes.",
   },

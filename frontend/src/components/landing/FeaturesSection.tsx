@@ -11,6 +11,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { BrowserFrame, PhoneFrame } from "./Frames";
+import { landingImage } from "@/lib/landingAssets";
 import { Reveal } from "./Reveal";
 import { FEATURES_LIST, MOBILE_SCREENS, type FeatureItem } from "./data";
 
@@ -103,10 +104,10 @@ export function FeaturesSection() {
             <Reveal>
               <BrowserFrame title="Join screen · Table Preview & Microphone Check">
                 <Image
-                  src="/landing/screens/03-join-mic-check.webp"
+                  src={landingImage("/landing/screens/03-join-mic-check.webp").src}
                   alt="GDArena Join Discussion Room page showing room code lookup, Player or Moderator selection, top-down Table Preview, and a working Microphone Check meter."
-                  width={1920}
-                  height={1122}
+                  width={landingImage("/landing/screens/03-join-mic-check.webp").width}
+                  height={landingImage("/landing/screens/03-join-mic-check.webp").height}
                   loading="lazy"
                   sizes="(max-width: 1024px) 100vw, 640px"
                   className="h-auto w-full"
@@ -124,10 +125,10 @@ export function FeaturesSection() {
               <BrowserFrame title="Moderator Panel · Score Adjustments & Comments">
                 <div className="flex justify-center bg-[#F3F5F8] p-4">
                   <Image
-                    src="/landing/screens/08-moderator-panel.webp"
+                    src={landingImage("/landing/screens/08-moderator-panel.webp").src}
                     alt="GDArena Moderator Panel displaying Skip Speaker, End GD, Score Adjustments with -1, -0.5, +0.5, and +1 controls, optional adjustment notes, and Score Comments tab."
-                    width={773}
-                    height={540}
+                    width={landingImage("/landing/screens/08-moderator-panel.webp").width}
+                    height={landingImage("/landing/screens/08-moderator-panel.webp").height}
                     loading="lazy"
                     sizes="(max-width: 1024px) 100vw, 480px"
                     className="h-auto w-full rounded-[6px] border border-[#D8DEE6]"

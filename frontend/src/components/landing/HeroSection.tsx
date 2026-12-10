@@ -7,6 +7,7 @@ import {
   Hand,
   Mic,
 } from "lucide-react";
+import { landingImage } from "@/lib/landingAssets";
 import { BrowserFrame } from "./Frames";
 import { SITE_LINKS } from "./data";
 
@@ -105,7 +106,7 @@ export function HeroSection({ videoSlot }: HeroSectionProps) {
           {/* Top-left floating UI state chip: Speaking */}
           <div
             aria-hidden="true"
-            className="landing-chip-bob-1 pointer-events-none absolute -top-4 left-3 z-20 hidden items-center gap-1.5 rounded-[6px] border border-[#1E40AF] bg-[#1E40AF] px-2.5 py-1 text-xs font-semibold tracking-wide text-white sm:inline-flex lg:-left-5 lg:top-10"
+            className="landing-chip-bob-1 pointer-events-none absolute -top-4 left-3 z-20 hidden items-center gap-1.5 rounded-[6px] border border-[#1E40AF] bg-[#1E40AF] px-2.5 py-1 text-xs font-semibold tracking-wide text-white sm:inline-flex lg:-left-5 lg:top-8"
           >
             <Mic className="h-3.5 w-3.5" strokeWidth={2} />
             <span>Speaking</span>
@@ -114,7 +115,7 @@ export function HeroSection({ videoSlot }: HeroSectionProps) {
           {/* Left-bottom floating UI state chip: Hand #1 (muted amber matching app tag) */}
           <div
             aria-hidden="true"
-            className="landing-chip-bob-2 pointer-events-none absolute -bottom-3.5 left-6 z-20 hidden items-center gap-1.5 rounded-[6px] border border-[#FCD34D] bg-[#FFFBEB] px-2.5 py-1 text-xs font-semibold text-[#78350F] sm:inline-flex lg:-left-4 lg:bottom-14"
+            className="landing-chip-bob-2 pointer-events-none absolute -bottom-3.5 left-6 z-20 hidden items-center gap-1.5 rounded-[6px] border border-[#FCD34D] bg-[#FFFBEB] px-2.5 py-1 text-xs font-semibold text-[#78350F] sm:inline-flex lg:-left-4 lg:bottom-16"
           >
             <Hand className="h-3.5 w-3.5" strokeWidth={2} />
             <span>Hand #1</span>
@@ -123,18 +124,18 @@ export function HeroSection({ videoSlot }: HeroSectionProps) {
           {/* Right floating UI state chip: 8.5 / 10 */}
           <div
             aria-hidden="true"
-            className="landing-chip-bob-3 pointer-events-none absolute -top-4 right-3 z-20 hidden items-center gap-1.5 rounded-[6px] border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold tabular-nums text-[#1E3A8A] sm:inline-flex lg:-right-5 lg:top-20"
+            className="landing-chip-bob-3 pointer-events-none absolute -top-4 right-3 z-20 hidden items-center gap-1.5 rounded-[6px] border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold tabular-nums text-[#1E3A8A] sm:inline-flex lg:-right-5 lg:top-24"
           >
             <span>8.5 / 10</span>
           </div>
 
           <BrowserFrame title="gdarena / room — 6 seats · 10:00">
-            <div className="relative aspect-[1920/1118] w-full overflow-hidden bg-[#F3F5F8]">
+            <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#1E1915]">
               <Image
-                src="/landing/screens/01-room-3d.webp"
-                alt="GDArena live 3D conference room with six seated participants around a round table, Meera speaking, Rohan and Vikram raising hands in the queue, live transcript scores, and real-time leaderboard."
-                width={1920}
-                height={1118}
+                src={landingImage("/landing/video/hero-poster.jpg", { width: 1280, height: 800 }).src}
+                alt="GDArena live 3D conference room with six seated participants around a round table, Rohan speaking with live captions, Vikram and Meera raising hands in the queue, and room timers."
+                width={landingImage("/landing/video/hero-poster.jpg", { width: 1280, height: 800 }).width}
+                height={landingImage("/landing/video/hero-poster.jpg", { width: 1280, height: 800 }).height}
                 priority
                 sizes="(max-width: 1024px) 100vw, 1024px"
                 className="h-full w-full object-cover"

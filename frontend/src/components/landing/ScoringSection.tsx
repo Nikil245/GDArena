@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { AnimatedScorecard } from "./AnimatedScorecard";
 import { BrowserFrame } from "./Frames";
+import { landingImage } from "@/lib/landingAssets";
 import { Reveal } from "./Reveal";
 
 export function ScoringSection() {
@@ -43,10 +44,10 @@ export function ScoringSection() {
               <BrowserFrame title="Live transcript · per-turn scores & comment">
                 <div className="flex justify-center bg-[#F3F5F8] p-4 sm:p-5">
                   <Image
-                    src="/landing/screens/06-transcript-scores.webp"
+                    src={landingImage("/landing/screens/06-transcript-scores.webp").src}
                     alt="GDArena Live Transcript showing Arjun's turn scored 8 out of 10 with Relevance 9, Clarity 8, Content 8, Teamwork 7, and a one-line assessment comment."
-                    width={570}
-                    height={486}
+                    width={landingImage("/landing/screens/06-transcript-scores.webp").width}
+                    height={landingImage("/landing/screens/06-transcript-scores.webp").height}
                     loading="lazy"
                     sizes="(max-width: 1024px) 100vw, 570px"
                     className="h-auto w-full max-w-[540px] rounded-[6px] border border-[#D8DEE6]"
@@ -59,10 +60,10 @@ export function ScoringSection() {
               <BrowserFrame title="Live leaderboard · server-scored rankings">
                 <div className="flex justify-center bg-[#F3F5F8] p-4 sm:p-5">
                   <Image
-                    src="/landing/screens/07-leaderboard.webp"
+                    src={landingImage("/landing/screens/07-leaderboard.webp").src}
                     alt="GDArena Live Leaderboard showing ranked participants with turns taken, average turn score, moderator adjustments, and running total points."
-                    width={554}
-                    height={381}
+                    width={landingImage("/landing/screens/07-leaderboard.webp").width}
+                    height={landingImage("/landing/screens/07-leaderboard.webp").height}
                     loading="lazy"
                     sizes="(max-width: 1024px) 100vw, 554px"
                     className="h-auto w-full max-w-[540px] rounded-[6px] border border-[#D8DEE6]"

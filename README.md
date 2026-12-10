@@ -279,18 +279,26 @@ Original flat geometric SVG brand marks (top-down round table with six seats + G
 - `landing-assets/brand/logo-full-light.svg` — Mark + ivory wordmark for the deep navy section
 - `frontend/src/app/icon.svg`, `frontend/src/app/favicon.ico`, `frontend/src/app/apple-icon.png`, `frontend/public/apple-touch-icon.png` — Browser and iOS icons
 
-### Replacing Landing Assets
+### How to update landing images
 
-Originals in `landing-assets/` are kept untouched as source files; the Next.js app serves optimized copies from `frontend/public/landing/` via `next/image` (AVIF/WebP). To replace any screenshot, video, or audio clip:
+`landing-assets/` is the **source of truth**; `frontend/public/landing/` is generated output served at `/landing/...` (do not edit it by hand).
 
-1. Replace the source file in `landing-assets/screens/`, `landing-assets/mobile/`, `landing-assets/video/`, or `landing-assets/audio/` (keep filenames matching `01-room-3d` through `10-mic-recording`, `m-01-setup` through `m-03-results`, `hero-loop.webm` / `hero-loop.mp4`, and `ai-voice-sample.mp3`).
-2. Copy or convert the updated files into `frontend/public/landing/` (WebP for screenshots under `screens/` and `mobile/`; MP4/WebM under `video/`; MP3 under `audio/`). For mobile screenshots that include a device frame, crop to the unobstructed app viewport so they sit cleanly inside the CSS phone frames.
-3. If image dimensions, copy, or external URLs changed, update `frontend/src/components/landing/data.ts` (and `landing-assets/content.md`).
-4. Rebuild and verify:
-   ```bash
-   cd frontend
-   npm run typecheck && npm run lint && npm test && npm run build
-   ```
+1. Drop the new file into `landing-assets/screens/`, `landing-assets/mobile/`, `landing-assets/video/`, `landing-assets/audio/` or `landing-assets/brand/`, keeping the same base name (e.g. `03-join-mic-check.png`). `.png`/`.jpg`/`.webp` screenshots are converted to `.webp`; video, audio and SVG files are copied.
+2. Run `npm run dev` or `npm run build` in `frontend/`. The `predev` / `prebuild` hooks run `npm run sync:landing`, which overwrites changed files in `public/landing/`, prints what it updated, and rewrites `src/components/landing/landing-manifest.json` (content hash + pixel size per file).
+3. Components read paths through `landingSrc()` / `landingImage()` (`src/lib/landingAssets.ts`), so every URL carries `?v=<hash>`. A changed image always gets a new URL, which defeats browser and CDN caches. Hashed `/landing/*?v=...` URLs are cached for a year in production; dev responses are `no-store`.
+4. While `npm run dev` is already running, use `npm run sync:landing` (once) or `npm run sync:landing:watch` (keeps syncing on save).
+5. Commit `landing-assets/`, `public/landing/` and `landing-manifest.json` together. Mobile screenshots that include a phone bezel should be cropped to the app viewport first, because the page already draws a CSS phone frame.
+
+If you add a brand-new file, reference it from a component with `landingSrc("/landing/...")`; `npm test` fails if a referenced path is missing from the manifest.
+
+### Replacing Landing Assets (legacy notes)
+
+Originals in `landing-assets/` are kept untouched as source files. Dimensions, copy, or external URLs live in `frontend/src/components/landing/data.ts` (and `landing-assets/content.md`). Verify after changes:
+
+```bash
+cd frontend
+npm run typecheck && npm run lint && npm test && npm run build
+```
 
 ---
 
